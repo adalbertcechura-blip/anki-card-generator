@@ -1859,6 +1859,7 @@ header {
           <span id="proDashGoalText" style="color:var(--text-muted); font-size:0.76rem;">0 / 20</span>
         </div>
         <div class="pro-bar-track"><div class="pro-bar-fill pro-bar-goal" id="proDashGoalBar" style="width:0%;"></div></div>
+        <div id="proDashProtection" style="font-size:0.74rem; color:var(--text-muted); margin-top:4px;">❄️ Freeze: 0/3 · 🔧 Oprava série: 0 dní</div>
       </div>
     </div>
     <div class="pro-quests-strip" id="proQuestsStrip"></div>
@@ -2121,6 +2122,7 @@ header {
       <div>
         <div style="font-size:0.8rem; color:var(--text-muted);">Dostupné body</div>
         <div id="shopBalanceVal" style="font-size:1.25rem; font-weight:800; color:var(--accent);">0 b.</div>
+        <div id="shopStreakStatus" style="font-size:0.76rem; color:var(--text-muted); margin-top:2px;">❄️ Freeze: 0/3 · 🔧 Oprava série: 0 dní</div>
       </div>
       <div style="display:flex; align-items:center; gap:8px;">
         <label for="selProDailyGoal" style="font-size:0.82rem; color:var(--text-muted);">Denní cíl:</label>
@@ -5521,27 +5523,27 @@ function getDailyQuestsState(prof, todayCount) {
   dq.readyIds = dq.readyIds || [];
   dq.claimedIds = dq.claimedIds || [];
   const allDefs = [
-    { id: "q_grad10", title: "Dokonči 10 karet (min. 1 den)", cur: todayCount, target: 10, reward: 30 },
-    { id: "q_grad25", title: "Dokonči 25 karet (min. 1 den)", cur: todayCount, target: 25, reward: 60 },
-    { id: "q_grad40", title: "Dokonči 40 karet (min. 1 den)", cur: todayCount, target: 40, reward: 90 },
-    { id: "q_grad60", title: "Dokonči 60 karet (min. 1 den)", cur: todayCount, target: 60, reward: 130 },
-    { id: "q_combo4", title: "Dosáhni Combo 4x", cur: dq.maxCombo || 0, target: 4, reward: 30 },
-    { id: "q_combo8", title: "Dosáhni Combo 8x", cur: dq.maxCombo || 0, target: 8, reward: 55 },
-    { id: "q_combo12", title: "Dosáhni Combo 12x", cur: dq.maxCombo || 0, target: 12, reward: 80 },
-    { id: "q_combo15", title: "Dosáhni Combo 15x", cur: dq.maxCombo || 0, target: 15, reward: 100 },
-    { id: "q_clean10", title: "10 karet bez tlačítka Znovu", cur: dq.cleanCount || 0, target: 10, reward: 45 },
-    { id: "q_clean20", title: "20 karet bez tlačítka Znovu", cur: dq.cleanCount || 0, target: 20, reward: 75 },
-    { id: "q_clean30", title: "30 karet bez tlačítka Znovu", cur: dq.cleanCount || 0, target: 30, reward: 110 },
-    { id: "q_easy5", title: "Ohodnoť 5 karet jako Snadné", cur: dq.easyCount || 0, target: 5, reward: 35 },
-    { id: "q_easy10", title: "Ohodnoť 10 karet jako Snadné", cur: dq.easyCount || 0, target: 10, reward: 65 },
-    { id: "q_good12", title: "Ohodnoť 12 karet jako Dobré", cur: dq.goodCount || 0, target: 12, reward: 40 },
-    { id: "q_hard4", title: "Ohodnoť 4 karty jako Těžké", cur: dq.hardCount || 0, target: 4, reward: 35 },
-    { id: "q_type5", title: "5 karet ve vepisovacím režimu", cur: dq.typeCount || 0, target: 5, reward: 45 },
-    { id: "q_type10", title: "10 karet ve vepisovacím režimu", cur: dq.typeCount || 0, target: 10, reward: 65 },
-    { id: "q_xp120", title: "Nasbírej dnes 120 XP", cur: dq.xpToday || 0, target: 120, reward: 50 },
-    { id: "q_xp250", title: "Nasbírej dnes 250 XP", cur: dq.xpToday || 0, target: 250, reward: 85 },
-    { id: "q_xp400", title: "Nasbírej dnes 400 XP", cur: dq.xpToday || 0, target: 400, reward: 120 },
-    { id: "q_mini1", title: "Dokonči 1 minihru", cur: dq.minigameCount || 0, target: 1, reward: 70 }
+    { id: "q_grad10", title: "Dokonči 10 karet (min. 1 den)", cur: todayCount, target: 10, reward: 10 },
+    { id: "q_grad25", title: "Dokonči 25 karet (min. 1 den)", cur: todayCount, target: 25, reward: 20 },
+    { id: "q_grad40", title: "Dokonči 40 karet (min. 1 den)", cur: todayCount, target: 40, reward: 30 },
+    { id: "q_grad60", title: "Dokonči 60 karet (min. 1 den)", cur: todayCount, target: 60, reward: 40 },
+    { id: "q_combo4", title: "Dosáhni Combo 4x", cur: dq.maxCombo || 0, target: 4, reward: 10 },
+    { id: "q_combo8", title: "Dosáhni Combo 8x", cur: dq.maxCombo || 0, target: 8, reward: 18 },
+    { id: "q_combo12", title: "Dosáhni Combo 12x", cur: dq.maxCombo || 0, target: 12, reward: 25 },
+    { id: "q_combo15", title: "Dosáhni Combo 15x", cur: dq.maxCombo || 0, target: 15, reward: 32 },
+    { id: "q_clean10", title: "10 karet bez tlačítka Znovu", cur: dq.cleanCount || 0, target: 10, reward: 15 },
+    { id: "q_clean20", title: "20 karet bez tlačítka Znovu", cur: dq.cleanCount || 0, target: 20, reward: 25 },
+    { id: "q_clean30", title: "30 karet bez tlačítka Znovu", cur: dq.cleanCount || 0, target: 30, reward: 35 },
+    { id: "q_easy5", title: "Ohodnoť 5 karet jako Snadné", cur: dq.easyCount || 0, target: 5, reward: 12 },
+    { id: "q_easy10", title: "Ohodnoť 10 karet jako Snadné", cur: dq.easyCount || 0, target: 10, reward: 22 },
+    { id: "q_good12", title: "Ohodnoť 12 karet jako Dobré", cur: dq.goodCount || 0, target: 12, reward: 14 },
+    { id: "q_hard4", title: "Ohodnoť 4 karty jako Těžké", cur: dq.hardCount || 0, target: 4, reward: 12 },
+    { id: "q_type5", title: "5 karet ve vepisovacím režimu", cur: dq.typeCount || 0, target: 5, reward: 15 },
+    { id: "q_type10", title: "10 karet ve vepisovacím režimu", cur: dq.typeCount || 0, target: 10, reward: 22 },
+    { id: "q_xp120", title: "Nasbírej dnes 120 XP", cur: dq.xpToday || 0, target: 120, reward: 16 },
+    { id: "q_xp250", title: "Nasbírej dnes 250 XP", cur: dq.xpToday || 0, target: 250, reward: 28 },
+    { id: "q_xp400", title: "Nasbírej dnes 400 XP", cur: dq.xpToday || 0, target: 400, reward: 40 },
+    { id: "q_mini1", title: "Dokonči 1 minihru", cur: dq.minigameCount || 0, target: 1, reward: 22 }
   ];
   let seed = _hashDateSeed(todayStr);
   const pool = [...allDefs];
@@ -5580,7 +5582,7 @@ function renderDailyQuests(prof, todayCount) {
         const st = getDailyQuestsState(p, todayCount);
         if (st.dq.claimedIds.includes(q.id)) return;
         st.dq.claimedIds.push(q.id);
-        const bonus = q.reward + Math.floor(Math.random() * 25);
+        const bonus = q.reward + Math.floor(Math.random() * 8);
         p.points += bonus;
         p.xp = (p.xp || 0) + bonus;
         let extraMsg = `+${bonus} b.`;
@@ -5622,6 +5624,17 @@ async function updateProHud() {
   const goalPct = Math.min(100, Math.round((todayCount / Math.max(1, prof.dailyGoal || 20)) * 100));
   if (elGoalTxt) elGoalTxt.innerText = todayCount >= prof.dailyGoal ? `Splněno (${todayCount}/${prof.dailyGoal})` : `${todayCount} / ${prof.dailyGoal}`;
   if (elGoalBar) elGoalBar.style.width = `${goalPct}%`;
+  const todayStr = getLocalDateString();
+  let repairable = 0;
+  for (let d = 1; d <= 3; d++) {
+    const cDay = addDaysToDateStr(todayStr, -d);
+    if (!activeSet.has(cDay) && !frozenSet.has(cDay)) repairable++;
+  }
+  const protTxt = `❄️ Freeze: ${prof.freezes || 0}/3 · 🔧 Oprava série: ${repairable} ${repairable === 1 ? "den" : (repairable >= 2 ? "dny" : "dní")}`;
+  const elProt = document.getElementById("proDashProtection");
+  const elShopProt = document.getElementById("shopStreakStatus");
+  if (elProt) elProt.innerText = protTxt;
+  if (elShopProt) elShopProt.innerText = protTxt;
   renderDailyQuests(prof, todayCount);
   renderMobileWeekStrip(activeSet, frozenSet);
 }
@@ -5848,8 +5861,8 @@ rateCard = async function(ratingKey) {
   }
 
   playProTone("good");
-  const comboBonus = (sessionCombo > 0 && sessionCombo % 5 === 0) ? 5 : 0;
-  const basePts = (ratingKey === "good" || ratingKey === "easy") ? 10 : 6;
+  const comboBonus = (sessionCombo > 0 && sessionCombo % 5 === 0) ? 2 : 0;
+  const basePts = (ratingKey === "good" || ratingKey === "easy") ? 3 : 2;
   const gained = (basePts + comboBonus) * (isBoost ? 2 : 1);
   prof.points += gained;
   prof.xp = (prof.xp ?? prof.points) + gained;
@@ -5870,11 +5883,11 @@ rateCard = async function(ratingKey) {
   const newLv = getLevelInfo(prof.xp).level;
   if (todayCount >= prof.dailyGoal && !prof.dailyBonusDates.includes(todayStr)) {
     prof.dailyBonusDates.push(todayStr);
-    prof.points += 30;
-    prof.xp += 30;
+    prof.points += 10;
+    prof.xp += 10;
     launchConfetti();
     playProTone("level");
-    showProToast(`Denní cíl splněn! +${gained + 30} b.`);
+    showProToast(`Denní cíl splněn! +${gained + 10} b.`);
   } else if (unlockedChest) {
     launchConfetti();
     playProTone("level");
