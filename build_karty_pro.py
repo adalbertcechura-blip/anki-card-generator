@@ -1530,11 +1530,15 @@ function renderMobileWeekStrip(activeSet, frozenSet) {
   };
 }
 
-// Wrap startStudy for Lesson slicing (10-15 cards) and Lesson stats
+// Wrap startStudy for Green -> Ready Red -> Blue queue order & time-aware Red queue
 const _origStartStudyPro = startStudy;
 let _sessionStruggledCards = new Set();
+let _waitingRedQueue = [];
+let _redWaitTimer = null;
 startStudy = async function(deckId, quickMode = false, subdeckFilter = null, keepExtra = false, sliceRange = null) {
   _sessionStruggledCards = new Set();
+  _waitingRedQueue = [];
+  if (_redWaitTimer) { clearInterval(_redWaitTimer); _redWaitTimer = null; }
   const prof = loadProProfile();
   _lessonStartMs = Date.now();
   _lessonStats = { reviewed: 0, mistakes: 0, xp: 0 };
@@ -1547,12 +1551,92 @@ startStudy = async function(deckId, quickMode = false, subdeckFilter = null, kee
       currentIndex = 0;
       loadCard(0);
     }
-  } else if (!quickMode && prof.lessonLengthEnabled && prof.lessonLength > 0 && studyQueue.length > prof.lessonLength) {
-    studyQueue = studyQueue.slice(0, prof.lessonLength);
-    sessionStats.newCount = studyQueue.filter(c => !getCardSrsObj(c).due || getCardSrsObj(c).due === 0).length;
-    sessionStats.dueCount = studyQueue.length - sessionStats.newCount;
+  } else if (!quickMode && Array.isArray(studyQueue) && studyQueue.length > 0) {
+    const now = Date.now();
+    const greenQ = [], readyRedQ = [], blueQ = [];
+    for (const c of studyQueue) {
+      const s = getCardSrsObj(c);
+      if (!s.due || s.due === 0) {
+        blueQ.push(c);
+      } else if ((s.interval || 0) < 1 || s.state === 1 || s.state === 3) {
+        if (s.due <= now) readyRedQ.push(c);
+        else _waitingRedQueue.push(c);
+      } else {
+        greenQ.push(c);
+      }
+    }
+    _waitingRedQueue.sort((a, b) => (getCardSrsObj(a).due || 0) - (getCardSrsObj(b).due || 0));
+    studyQueue = [...greenQ, ...readyRedQ, ...blueQ];
+    if (prof.lessonLengthEnabled && prof.lessonLength > 0 && studyQueue.length > prof.lessonLength) {
+      studyQueue = studyQueue.slice(0, prof.lessonLength);
+    }
+    sessionStats.newCount = blueQ.length;
+    sessionStats.dueCount = readyRedQ.length + _waitingRedQueue.length;
+    sessionStats.doneCount = greenQ.length;
+    currentIndex = 0;
     loadCard(0);
   }
+};
+
+const _origLoadCardPro = loadCard;
+loadCard = async function(idx) {
+  if (_redWaitTimer) { clearInterval(_redWaitTimer); _redWaitTimer = null; }
+  const isQuick = document.getElementById("chkQuickReview") && document.getElementById("chkQuickReview").checked;
+  if (!isQuick && _waitingRedQueue.length > 0) {
+    const now = Date.now();
+    _waitingRedQueue.sort((a, b) => (getCardSrsObj(a).due || 0) - (getCardSrsObj(b).due || 0));
+    if ((getCardSrsObj(_waitingRedQueue[0]).due || 0) <= now) {
+      const readyRed = _waitingRedQueue.shift();
+      studyQueue.splice(idx, 0, readyRed);
+    } else if (idx >= studyQueue.length) {
+      const nextRed = _waitingRedQueue[0];
+      const qBox = document.getElementById("cardQuestion");
+      const aBox = document.getElementById("cardAnswer");
+      const btnFlip = document.getElementById("btnFlip");
+      const typeArea = document.getElementById("typeInputArea");
+      const quizWrap = document.getElementById("quizWrapArea");
+      if (btnFlip) btnFlip.style.display = "none";
+      if (typeArea) typeArea.style.display = "none";
+      if (quizWrap) quizWrap.style.display = "none";
+      const rg = document.getElementById("ratingGrid");
+      if (rg) rg.style.display = "none";
+      if (aBox) aBox.innerHTML = "";
+      if (typeof updateProgressPills === "function") updateProgressPills();
+      const renderWait = () => {
+        if (document.getElementById("studyView").style.display === "none") {
+          if (_redWaitTimer) { clearInterval(_redWaitTimer); _redWaitTimer = null; }
+          return;
+        }
+        const remSec = Math.max(0, Math.ceil(((getCardSrsObj(nextRed).due || 0) - Date.now()) / 1000));
+        if (remSec <= 0) {
+          if (_redWaitTimer) { clearInterval(_redWaitTimer); _redWaitTimer = null; }
+          const c = _waitingRedQueue.shift();
+          if (c) studyQueue.splice(idx, 0, c);
+          loadCard(idx);
+          return;
+        }
+        const m = Math.floor(remSec / 60), s = remSec % 60;
+        if (qBox) {
+          qBox.innerHTML = `<div style="text-align:center; padding:24px 12px;">
+            <div style="font-size:1.05rem; font-weight:800; margin-bottom:8px;">Čekání na červenou kartu (${_waitingRedQueue.length})</div>
+            <div style="font-size:2rem; font-weight:800; color:var(--accent); margin-bottom:14px;">${m}:${String(s).padStart(2, "0")}</div>
+            <button class="btn btn-primary" id="btnShowRedNow">Zobrazit hned</button>
+          </div>`;
+          const bNow = document.getElementById("btnShowRedNow");
+          if (bNow) bNow.onclick = () => {
+            if (_redWaitTimer) { clearInterval(_redWaitTimer); _redWaitTimer = null; }
+            const c = _waitingRedQueue.shift();
+            if (c) studyQueue.splice(idx, 0, c);
+            loadCard(idx);
+          };
+        }
+      };
+      renderWait();
+      _redWaitTimer = setInterval(renderWait, 1000);
+      return;
+    }
+  }
+  return await _origLoadCardPro(idx);
 };
 
 // Wrap rateCard for >=1 day scoring, Quests, Mascot, and Repair Round
@@ -3978,7 +4062,12 @@ function renderQuizOptions(card, isReverse) {
     else if (wasGreen && sessionStats.doneCount > 0) sessionStats.doneCount--;
 
     if (isSameDayStep) {
-      studyQueue.push(cardInDeck);
+      if (typeof _waitingRedQueue !== "undefined") {
+        _waitingRedQueue.push(cardInDeck);
+        _waitingRedQueue.sort((a, b) => (getCardSrsObj(a).due || 0) - (getCardSrsObj(b).due || 0));
+      } else {
+        studyQueue.push(cardInDeck);
+      }
       sessionStats.dueCount++;
     }''',
     ),
