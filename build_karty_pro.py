@@ -795,6 +795,14 @@ PRO_MODALS_HTML = r"""
           <option value="15">15 karet</option>
           <option value="0">Vše</option>
         </select>
+        <label for="selProMaxInterval" style="font-size:0.82rem; color:var(--text-muted);">Max. odložení:</label>
+        <select id="selProMaxInterval" class="select-sm">
+          <option value="30">1 měsíc</option>
+          <option value="60">2 měsíce</option>
+          <option value="90">3 měsíce</option>
+          <option value="180">6 měsíců</option>
+          <option value="365">1 rok</option>
+        </select>
       </div>
     </div>
 
@@ -1163,6 +1171,7 @@ function getDefaultProProfile() {
     dailyGoal: 20,
     lessonLength: 0,
     lessonLengthEnabled: false,
+    maxIntervalDays: 90,
     boostUntil: 0,
     unlockedThemes: ["default"],
     activeTheme: "default",
@@ -1578,6 +1587,10 @@ startStudy = async function(deckId, quickMode = false, subdeckFilter = null, kee
         greenQ.push(c);
       }
     }
+    for (let i = greenQ.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [greenQ[i], greenQ[j]] = [greenQ[j], greenQ[i]];
+    }
     _waitingRedQueue.sort((a, b) => (getCardSrsObj(a).due || 0) - (getCardSrsObj(b).due || 0));
     studyQueue = [...greenQ, ...readyRedQ, ...blueQ];
     if (prof.lessonLengthEnabled && prof.lessonLength > 0 && studyQueue.length > prof.lessonLength) {
@@ -1594,6 +1607,11 @@ startStudy = async function(deckId, quickMode = false, subdeckFilter = null, kee
 const _origLoadCardPro = loadCard;
 loadCard = async function(idx) {
   if (_redWaitTimer) { clearInterval(_redWaitTimer); _redWaitTimer = null; }
+  isCardFlipped = false;
+  showingFrontOnFlipped = false;
+  const _aEarly = document.getElementById("cardAnswer");
+  if (_aEarly) _aEarly.innerHTML = "";
+  if (typeof applyBackLayoutVisibility === "function") applyBackLayoutVisibility();
   const isQuick = document.getElementById("chkQuickReview") && document.getElementById("chkQuickReview").checked;
   if (!isQuick && _waitingRedQueue.length > 0) {
     const now = Date.now();
@@ -1993,6 +2011,8 @@ async function renderShopModal() {
   document.getElementById("shopBalanceVal").innerText = `${prof.points} b.`;
   document.getElementById("selProDailyGoal").value = String(prof.dailyGoal || 20);
   document.getElementById("selProLessonLen").value = String(prof.lessonLengthEnabled ? (prof.lessonLength ?? 0) : 0);
+  const elMaxInt = document.getElementById("selProMaxInterval");
+  if (elMaxInt) elMaxInt.value = String(prof.maxIntervalDays || 90);
 
   const themesBox = document.getElementById("shopThemesList");
   themesBox.innerHTML = "";
@@ -2095,6 +2115,8 @@ document.getElementById("shopModal").addEventListener("click", (e) => {
 });
 document.getElementById("selProDailyGoal").onchange = async (e) => { const p = loadProProfile(); p.dailyGoal = parseInt(e.target.value, 10) || 20; saveProProfile(p); await updateProHud(); };
 document.getElementById("selProLessonLen").onchange = async (e) => { const p = loadProProfile(); const v = parseInt(e.target.value, 10) || 0; p.lessonLength = v; p.lessonLengthEnabled = v > 0; saveProProfile(p); };
+const _elMaxInt = document.getElementById("selProMaxInterval");
+if (_elMaxInt) _elMaxInt.onchange = async (e) => { const p = loadProProfile(); p.maxIntervalDays = parseInt(e.target.value, 10) || 90; saveProProfile(p); };
 document.getElementById("btnBuyFreeze").onclick = async () => {
   const p = loadProProfile(); if (p.freezes >= 3) { alert("Máte již plnou zásobu (3/3)."); return; }
   if (p.points < 1200) { alert("Potřebujete alespoň 1200 bodů."); return; }
@@ -3853,7 +3875,67 @@ function calcNextIntervals(card, deckArg) {
         '''  const cfg = getDeckSrsSettings(deckArg || currentDeck);
   const strugglePts = srs.strugglePts || 0;
   const struggleFactor = Math.max(0.25, 1 - strugglePts * 0.12);
-  const mult = cfg.intervalMultiplier * struggleFactor;''',
+  const mult = cfg.intervalMultiplier * struggleFactor;
+  const maxDays = (typeof loadProProfile === "function" && loadProProfile().maxIntervalDays) ? loadProProfile().maxIntervalDays : 90;''',
+    ),
+    (
+        '''  // Review (state === 2) - klasický SM-2
+  const baseDays = Math.max(1, interval);
+  const hardDays = Math.max(baseDays + 1, Math.round(baseDays * 1.2 * mult));
+  const goodDays = Math.max(baseDays + 1, Math.round(baseDays * ease * mult));
+  const easyDays = Math.max(goodDays + 1, Math.round(baseDays * ease * 1.3 * mult));''',
+        '''  // Review (state === 2) - klasický SM-2 s rozlišením Těžké < Dobré < Snadné a horním limitem
+  const baseDays = Math.max(1, interval);
+  const hardDays = Math.min(maxDays, Math.max(1, Math.round(baseDays * 1.2 * mult)));
+  const goodDays = Math.min(maxDays, Math.max(hardDays + 1, Math.round(baseDays * ease * mult)));
+  const easyDays = Math.min(maxDays, Math.max(goodDays + 1, Math.round(baseDays * ease * 1.3 * mult)));''',
+    ),
+    (
+        '''function extractCardFieldValue(card, fieldName) {
+  if (!fieldName) return "";
+  if (fieldName === "__group__") {
+    return (card.group && String(card.group).trim()) ? String(card.group).trim() : "Ostatní";
+  }''',
+        '''function extractCardFieldValue(card, fieldName) {
+  if (!fieldName) return "";
+  if (fieldName === "__group__") {
+    return (card.group && String(card.group).trim()) ? String(card.group).trim() : "Ostatní";
+  }
+  if (fieldName === "__first_word_answer__") {
+    const raw = (typeof extractTargetAnswer === "function" ? extractTargetAnswer(card, false) : "") || card.title || "";
+    const w = raw.replace(/<[^>]+>/g, " ").replace(/[*_`~()\[\]]/g, " ").trim().split(/\s+/)[0];
+    return w ? w : "Nezařazeno";
+  }
+  if (fieldName === "__first_letter__") {
+    const raw = (card.title || (typeof extractTargetAnswer === "function" ? extractTargetAnswer(card, false) : "") || "").trim();
+    const ch = raw.charAt(0).toUpperCase();
+    return /[A-ZÀ-Ž]/i.test(ch) ? ch : "#";
+  }
+  if (fieldName.startsWith("__fw_field__:")) {
+    const realField = fieldName.slice("__fw_field__:".length);
+    const val = extractCardFieldValue(card, realField);
+    if (!val || val === "Nezařazeno") return "Nezařazeno";
+    return val.trim().split(/\s+/)[0] || "Nezařazeno";
+  }''',
+    ),
+    (
+        '''      let optsHtml = `<option value="">— Bez rozdělení —</option>`;
+      if (hasGroup) {
+        optsHtml += `<option value="__group__" ${groupByField === "__group__" ? "selected" : ""}>Podle složky / tagu</option>`;
+      }
+      availFields.forEach(fn => {
+        optsHtml += `<option value="${escapeHtml(fn)}" ${groupByField === fn ? "selected" : ""}>${escapeHtml(fn)}</option>`;
+      });''',
+        '''      let optsHtml = `<option value="">— Bez rozdělení —</option>`;
+      optsHtml += `<option value="__first_word_answer__" ${groupByField === "__first_word_answer__" ? "selected" : ""}>1. slovo odpovědi (rodové jméno)</option>`;
+      optsHtml += `<option value="__first_letter__" ${groupByField === "__first_letter__" ? "selected" : ""}>Podle počátečního písmene (A–Z)</option>`;
+      if (hasGroup) {
+        optsHtml += `<option value="__group__" ${groupByField === "__group__" ? "selected" : ""}>Podle složky / tagu</option>`;
+      }
+      availFields.forEach(fn => {
+        optsHtml += `<option value="${escapeHtml(fn)}" ${groupByField === fn ? "selected" : ""}>${escapeHtml(fn)}</option>`;
+        optsHtml += `<option value="__fw_field__:${escapeHtml(fn)}" ${groupByField === "__fw_field__:" + fn ? "selected" : ""}>1. slovo: ${escapeHtml(fn)}</option>`;
+      });''',
     ),
     (
         '''function extractTargetAnswer(card, isReverse) {
