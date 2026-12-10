@@ -690,6 +690,62 @@ header {
   padding: 5px 10px; font-size: 0.76rem; font-weight: 700; cursor: pointer;
 }
 .math-cat-pill.active { background: var(--accent); color: #12100d; border-color: var(--accent); }
+.pro-decks-section {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  border-radius: 16px;
+  padding: 16px;
+  margin-bottom: 14px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+}
+.pro-decks-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.pro-decks-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pro-deck-count-pill {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--accent);
+  background: rgba(110, 160, 101, 0.14);
+  border: 1px solid rgba(110, 160, 101, 0.35);
+  padding: 2px 9px;
+  border-radius: 999px;
+}
+.pro-decks-section .deck-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.pro-decks-section .anki-deck-row {
+  background: var(--bg-main);
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  padding: 10px 12px;
+  transition: border-color 0.15s ease, transform 0.12s ease;
+}
+.pro-decks-section .anki-deck-row:hover {
+  border-color: var(--border-highlight);
+}
+.pro-decks-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-color);
+}
 """
 
 PRO_HEADER_HUD = r"""  <div class="pro-hud" id="proHud">
@@ -699,6 +755,8 @@ PRO_HEADER_HUD = r"""  <div class="pro-hud" id="proHud">
     <span class="pro-pill boost" id="proBoostPill" style="display:none;">2x Boost</span>
     <button class="btn btn-sm" id="btnOpenGames" title="Minihry s kartičkami">Minihry</button>
     <button class="btn btn-sm btn-primary" id="btnOpenShop">Obchod</button>
+    <button class="btn btn-sm btn-primary" id="btnCloudSync" title="Synchronizovat postup s druhým zařízením jedním kliknutím">Synchronizovat</button>
+    <button class="btn btn-sm" id="btnCloudSyncSetup" title="Nastavení synchronizace a odkaz pro telefon">⚙</button>
   </div>"""
 
 PRO_DASHBOARD_HTML = r"""
@@ -3890,7 +3948,6 @@ assert '<section id="decksView">' in html
 html = html.replace('<section id="decksView">', '<section id="decksView">\n' + PRO_DASHBOARD_HTML, 1)
 
 assert '<div class="deck-list" id="deckList">' in html
-html = html.replace('<div class="deck-list" id="deckList">', PRO_EXTRA_BAR_HTML + '\n    <div class="deck-list" id="deckList">', 1)
 assert '<!-- Generováno dynamicky -->\n    </div>' in html
 
 assert '<div class="progress-pills">' in html
@@ -4575,12 +4632,129 @@ if (chkIgnoreDia) {
         </div>''',
     ),
     (
-        '''        <button class="btn btn-sm" id="btnExportProgress" title="Stáhnout lehký soubor .json s postupem učení pro přenos na jiné zařízení">Export postupu (.json)</button>
-        <button class="btn btn-sm" id="btnImportProgress" title="Načíst a sloučit postup učení ze souboru .json">Import postupu (.json)</button>''',
-        '''        <button class="btn btn-sm btn-primary" id="btnCloudSync" title="Synchronizovat postup s druhým zařízením jedním kliknutím">Synchronizovat</button>
-        <button class="btn btn-sm" id="btnCloudSyncSetup" title="Nastavení synchronizace a odkaz pro telefon">Nastavit sync</button>
+        '''    <!-- REVIEW HEATMAP (ANKI STYLE) -->
+    <div class="heatmap-container" id="heatmapContainer">
+      <div class="heatmap-topbar">
+        <div class="heatmap-nav-group">
+          <button class="btn btn-sm btn-icon" id="hmBtnPrevYear" title="Předchozí rok">◀</button>
+          <button class="btn btn-sm btn-icon" id="hmBtnToday" title="Aktuální rok">●</button>
+          <button class="btn btn-sm btn-icon" id="hmBtnNextYear" title="Následující rok">▶</button>
+          <span class="heatmap-year-title" id="hmYearTitle">2026</span>
+        </div>
+        <div class="heatmap-filter-group">
+          <select id="hmDeckSelect" class="select-sm">
+            <option value="all">Všechny balíčky</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="heatmap-scroll-area">
+        <div class="heatmap-body">
+          <div class="heatmap-days-col">
+            <span>Po</span>
+            <span>St</span>
+            <span>Pá</span>
+            <span>Ne</span>
+          </div>
+          <div class="heatmap-grid" id="heatmapGrid">
+            <!-- Dynamically generated days -->
+          </div>
+        </div>
+      </div>
+
+      <div class="heatmap-stats-bar">
+        <div class="hm-stat">Denní průměr: <span class="hm-stat-val" id="hmDailyAvg">0 karet</span></div>
+        <div class="hm-stat">Dny s učením: <span class="hm-stat-val" id="hmDaysLearned">0%</span></div>
+        <div class="hm-stat">Nejdelší série: <span class="hm-stat-val" id="hmLongestStreak">0 dní</span></div>
+        <div class="hm-stat">Aktuální série: <span class="hm-stat-val zero" id="hmCurrentStreak">0 dní</span></div>
+      </div>
+    </div>
+
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+      <h2 style="font-size:1.15rem; font-weight:700;">Balíčky</h2>
+      <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
         <button class="btn btn-sm" id="btnExportProgress" title="Stáhnout lehký soubor .json s postupem učení pro přenos na jiné zařízení">Export postupu (.json)</button>
-        <button class="btn btn-sm" id="btnImportProgress" title="Načíst a sloučit postup učení ze souboru .json">Import postupu (.json)</button>''',
+        <button class="btn btn-sm" id="btnImportProgress" title="Načíst a sloučit postup učení ze souboru .json">Import postupu (.json)</button>
+        <input type="file" id="fileProgressInput" accept=".json,application/json" style="display:none">
+        <span id="deckCountInfo" style="font-size:0.85rem; color:var(--text-muted);">0 balíčků</span>
+      </div>
+    </div>
+
+    <div class="deck-list" id="deckList">
+      <!-- Generováno dynamicky -->
+    </div>
+
+    <div class="drop-zone" id="dropZone" style="position: relative; padding: 14px 16px;">
+      <div class="drop-title" style="font-size:0.95rem;">Importovat balíček (.zip / .md)</div>
+      <div class="drop-subtitle">Přetáhněte sem soubor .zip nebo klikněte pro výběr ze zařízení</div>
+      <input type="file" id="fileZipInput" accept=".zip,application/zip,application/x-zip-compressed,application/octet-stream,.md,text/markdown,*/*" multiple style="position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; z-index:2;">
+    </div>''',
+        '''    <div class="pro-decks-section">
+      <div class="pro-decks-header">
+        <div class="pro-decks-title-wrap">
+          <h2 style="font-size:1.18rem; font-weight:800; margin:0;">📚 Balíčky</h2>
+          <span class="pro-deck-count-pill" id="deckCountInfo">0 balíčků</span>
+        </div>
+        <button class="btn btn-sm btn-primary" id="btnProNewCard">+ Nová karta / Rychlý import</button>
+      </div>
+
+      <div class="deck-list" id="deckList">
+        <!-- Generováno dynamicky -->
+      </div>
+
+      <div class="drop-zone" id="dropZone" style="position: relative; padding: 12px 14px; border-radius: 12px;">
+        <div class="drop-title" style="font-size:0.92rem;">Importovat balíček (.zip / .md)</div>
+        <div class="drop-subtitle">Přetáhněte sem soubor .zip nebo klikněte pro výběr ze zařízení</div>
+        <input type="file" id="fileZipInput" accept=".zip,application/zip,application/x-zip-compressed,application/octet-stream,.md,text/markdown,*/*" multiple style="position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; z-index:2;">
+      </div>
+
+      <div class="pro-decks-footer">
+        <span style="font-size:0.78rem; color:var(--text-muted);">Záloha postupu:</span>
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <button class="btn btn-sm" id="btnExportProgress" title="Stáhnout lehký soubor .json s postupem učení pro přenos na jiné zařízení">Export (.json)</button>
+          <button class="btn btn-sm" id="btnImportProgress" title="Načíst a sloučit postup učení ze souboru .json">Import (.json)</button>
+          <input type="file" id="fileProgressInput" accept=".json,application/json" style="display:none">
+        </div>
+      </div>
+    </div>
+
+    <!-- REVIEW HEATMAP (ANKI STYLE) -->
+    <div class="heatmap-container" id="heatmapContainer">
+      <div class="heatmap-topbar">
+        <div class="heatmap-nav-group">
+          <button class="btn btn-sm btn-icon" id="hmBtnPrevYear" title="Předchozí rok">◀</button>
+          <button class="btn btn-sm btn-icon" id="hmBtnToday" title="Aktuální rok">●</button>
+          <button class="btn btn-sm btn-icon" id="hmBtnNextYear" title="Následující rok">▶</button>
+          <span class="heatmap-year-title" id="hmYearTitle">2026</span>
+        </div>
+        <div class="heatmap-filter-group">
+          <select id="hmDeckSelect" class="select-sm">
+            <option value="all">Všechny balíčky</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="heatmap-scroll-area">
+        <div class="heatmap-body">
+          <div class="heatmap-days-col">
+            <span>Po</span>
+            <span>St</span>
+            <span>Pá</span>
+            <span>Ne</span>
+          </div>
+          <div class="heatmap-grid" id="heatmapGrid">
+            <!-- Dynamically generated days -->
+          </div>
+        </div>
+      </div>
+
+      <div class="heatmap-stats-bar">
+        <div class="hm-stat">Denní průměr: <span class="hm-stat-val" id="hmDailyAvg">0 karet</span></div>
+        <div class="hm-stat">Dny s učením: <span class="hm-stat-val" id="hmDaysLearned">0%</span></div>
+        <div class="hm-stat">Nejdelší série: <span class="hm-stat-val" id="hmLongestStreak">0 dní</span></div>
+        <div class="hm-stat">Aktuální série: <span class="hm-stat-val zero" id="hmCurrentStreak">0 dní</span></div>
+      </div>
+    </div>''',
     ),
     (
         '''<button class="btn-flip" id="btnFlip">Zobrazit odpověď (Mezerník / Klepnutí)</button>''',
