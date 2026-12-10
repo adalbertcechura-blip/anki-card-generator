@@ -766,7 +766,6 @@ header {
 """
 
 PRO_HEADER_HUD = r"""  <div class="pro-hud" id="proHud">
-    <span class="pro-pill level" id="proLevelPill" title="Vaše úroveň">Lv. 1</span>
     <span class="pro-pill streak" id="proStreakPill" title="Denní série">Série: 0 d</span>
     <span class="pro-pill points" id="proPointsPill" title="Body">0 b.</span>
     <span class="pro-pill boost" id="proBoostPill" style="display:none;">2x Boost</span>
