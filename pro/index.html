@@ -2515,6 +2515,13 @@ header {
           <option value="180">6 měsíců</option>
           <option value="365">1 rok</option>
         </select>
+        <label for="selProRetention" style="font-size:0.82rem;">Cílová paměť (FSRS):</label>
+        <select id="selProRetention" class="select-sm" style="width:100%;">
+          <option value="0.85">85 % (méně opakování)</option>
+          <option value="0.90">90 % (výchozí)</option>
+          <option value="0.92">92 % (přísnější)</option>
+          <option value="0.95">95 % (maximum)</option>
+        </select>
         <label for="chkProSoundSettings" style="font-size:0.82rem;">Zvukové efekty:</label>
         <label style="display:inline-flex; align-items:center; gap:6px; font-size:0.82rem; cursor:pointer;">
           <input type="checkbox" id="chkProSoundSettings"> Zapnuto
@@ -3063,11 +3070,226 @@ function formatMinutesLabel(mins) {
 function getCardSrsObj(card) {
   const isRev = document.getElementById("chkReverseStudy") && document.getElementById("chkReverseStudy").checked;
   if (!isRev) return card;
-  if (!card.rev) card.rev = { interval: 0, reps: 0, ease: 2.5, due: 0, state: 0 };
+  if (!card.rev) card.rev = { interval: 0, reps: 0, ease: 2.5, due: 0, state: 0, stability: 0, difficulty: 0, lapses: 0 };
   return card.rev;
 }
 
+const FSRS_W = [0.40255, 1.18385, 3.173, 15.69105, 7.1949, 0.5345, 1.4604, 0.0046, 1.54575, 0.1192, 1.01925, 1.9395, 0.11, 0.29605, 2.2698, 0.2315, 2.9898, 0.51655, 0.6621];
+const FSRS_W20 = 0.5;
+const FSRS_FACTOR = Math.pow(0.9, -1 / FSRS_W20) - 1;
+function fsrsClamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+function fsrsInitS(g) { return Math.max(0.1, FSRS_W[fsrsClamp(g - 1, 0, 3)]); }
+function fsrsInitD(g) { return fsrsClamp(FSRS_W[4] - Math.exp(FSRS_W[5] * (g - 1)) + 1, 1, 10); }
+function fsrsRetrievability(elapsedDays, S) {
+  if (!S || S <= 0) return 0;
+  return Math.pow(1 + FSRS_FACTOR * (Math.max(0, elapsedDays) / S), -FSRS_W20);
+}
+function fsrsNextD(d, g) {
+  const delta = -FSRS_W[6] * (g - 3);
+  const dTemp = d + delta * (10 - d) / 9;
+  const d0 = fsrsInitD(4);
+  return fsrsClamp(FSRS_W[7] * d0 + (1 - FSRS_W[7]) * dTemp, 1, 10);
+}
+function fsrsRecallS(d, s, r, g) {
+  const hardPenalty = g === 2 ? FSRS_W[15] : 1;
+  const easyBonus = g === 4 ? FSRS_W[16] : 1;
+  const growth = 1 + Math.exp(FSRS_W[8]) * (11 - d) * Math.pow(Math.max(0.1, s), -FSRS_W[9]) * (Math.exp(FSRS_W[10] * (1 - r)) - 1) * hardPenalty * easyBonus;
+  return Math.max(0.1, s * growth);
+}
+function fsrsForgetS(d, s, r) {
+  const sPost = FSRS_W[11] * Math.pow(d, -FSRS_W[12]) * (Math.pow(Math.max(0.1, s) + 1, FSRS_W[13]) - 1) * Math.exp(FSRS_W[14] * (1 - r));
+  return Math.max(0.1, Math.min(s, sPost));
+}
+function fsrsFuzzDays(days, cardId) {
+  if (days < 3) return days;
+  const dayKey = Math.floor(Date.now() / 86400000);
+  const str = String(cardId || "") + ":" + dayKey;
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+  const u = ((h >>> 0) % 1000) / 1000;
+  const delta = Math.max(1, Math.round(days * 0.05));
+  return Math.max(1, Math.round(days + (u * 2 - 1) * delta));
+}
+function fsrsIntervalDays(s, dr, maxDays, cardId) {
+  const raw = (s / FSRS_FACTOR) * (Math.pow(fsrsClamp(dr, 0.7, 0.99), -1 / FSRS_W20) - 1);
+  return Math.min(maxDays, Math.max(1, fsrsFuzzDays(Math.round(raw), cardId)));
+}
+
+function calcFsrsNextIntervals(card, deckArg) {
+  const srs = getCardSrsObj(card);
+  const reps = srs.reps || 0;
+  const ease = srs.ease || 2.5;
+  const interval = srs.interval || 0;
+  const lapses = srs.lapses || 0;
+  const state = (typeof srs.state === "number") ? srs.state : ((!srs.due || srs.due === 0) ? 0 : (interval < 1 ? 1 : 2));
+  const cfg = getDeckSrsSettings(deckArg || currentDeck);
+  const prof = (typeof loadProProfile === "function") ? loadProProfile() : {};
+  const maxDays = prof.maxIntervalDays || 90;
+  const dr = prof.desiredRetention || 0.90;
+  const strugglePts = srs.strugglePts || 0;
+  const struggleFactor = Math.max(0.25, 1 - strugglePts * 0.12);
+  const mult = cfg.intervalMultiplier * struggleFactor;
+
+  const againMinutes = Math.max(1, Math.round(cfg.againMinutes));
+  const hardMinutes = Math.max(1, Math.round(cfg.hardMinutes));
+  const goodMinutes = Math.max(1, Math.round(cfg.goodMinutes));
+
+  const now = Date.now();
+  const elapsedDays = srs.lastReview ? Math.max(0, (now - srs.lastReview) / 86400000) : Math.max(0, interval);
+  const curS = (srs.stability && srs.stability > 0) ? srs.stability : (interval > 0 ? Math.max(0.5, interval) : 0);
+  const curD = (srs.difficulty && srs.difficulty > 0) ? srs.difficulty : fsrsClamp(5 - (ease - 2.5) * 4, 1, 10);
+
+  if (state === 0 || state === 1 || state === 3) {
+    const sAgain = state === 0 ? fsrsInitS(1) : fsrsForgetS(curD, curS || fsrsInitS(1), fsrsRetrievability(elapsedDays, curS || 1));
+    const dAgain = state === 0 ? fsrsInitD(1) : fsrsNextD(curD, 1);
+
+    const sHard = state === 0 ? fsrsInitS(2) : fsrsRecallS(curD, curS || fsrsInitS(2), fsrsRetrievability(elapsedDays, curS || 1), 2);
+    const dHard = state === 0 ? fsrsInitD(2) : fsrsNextD(curD, 2);
+
+    const sGood = state === 0 ? fsrsInitS(3) : fsrsRecallS(curD, curS || fsrsInitS(3), fsrsRetrievability(elapsedDays, curS || 1), 3);
+    const dGood = state === 0 ? fsrsInitD(3) : fsrsNextD(curD, 3);
+
+    const sEasy = state === 0 ? fsrsInitS(4) : fsrsRecallS(curD, curS || fsrsInitS(4), fsrsRetrievability(elapsedDays, curS || 1), 4);
+    const dEasy = state === 0 ? fsrsInitD(4) : fsrsNextD(curD, 4);
+
+    const hardIsDay = hardMinutes >= 1440;
+    const hardMs = hardIsDay ? Math.min(maxDays, Math.max(1, Math.round((hardMinutes / 1440) * mult))) * 86400000 : hardMinutes * 60 * 1000;
+    const hardIntervalDays = hardIsDay ? Math.round(hardMs / 86400000) : hardMinutes / 1440;
+
+    let goodMs, goodText, goodIntervalDays, goodNextState, goodNextReps;
+    if (state === 0 && reps === 0 && goodMinutes < 1440) {
+      goodMs = goodMinutes * 60 * 1000;
+      goodIntervalDays = goodMinutes / 1440;
+      goodText = formatMinutesLabel(goodMinutes);
+      goodNextState = 1;
+      goodNextReps = 1;
+    } else {
+      const gd = Math.min(maxDays, Math.max(1, fsrsIntervalDays(sGood * mult, dr, maxDays, card.id + ":g")));
+      goodMs = gd * 86400000;
+      goodIntervalDays = gd;
+      goodText = formatDays(gd);
+      goodNextState = 2;
+      goodNextReps = Math.max(1, reps + 1);
+    }
+
+    const easyMin = goodNextState === 2 ? goodIntervalDays + 1 : 2;
+    const easyDays = Math.min(maxDays, Math.max(easyMin, fsrsIntervalDays(sEasy * mult, dr, maxDays, card.id + ":e")));
+
+    return {
+      again: {
+        text: `< ${againMinutes} min`,
+        ms: againMinutes * 60 * 1000,
+        newInterval: againMinutes / 1440,
+        newEase: ease,
+        newReps: 0,
+        newState: state === 3 ? 3 : 1,
+        newStability: sAgain,
+        newDifficulty: dAgain,
+        newLapses: lapses
+      },
+      hard: {
+        text: hardIsDay ? formatDays(hardIntervalDays) : formatMinutesLabel(hardMinutes),
+        ms: hardMs,
+        newInterval: hardIntervalDays,
+        newEase: ease,
+        newReps: reps,
+        newState: hardIsDay ? 2 : (state === 3 ? 3 : 1),
+        newStability: sHard,
+        newDifficulty: dHard,
+        newLapses: lapses
+      },
+      good: {
+        text: goodText,
+        ms: goodMs,
+        newInterval: goodIntervalDays,
+        newEase: ease,
+        newReps: goodNextReps,
+        newState: goodNextState,
+        newStability: sGood,
+        newDifficulty: dGood,
+        newLapses: lapses
+      },
+      easy: {
+        text: formatDays(easyDays),
+        ms: easyDays * 86400000,
+        newInterval: easyDays,
+        newEase: ease,
+        newReps: Math.max(1, reps + 1),
+        newState: 2,
+        newStability: sEasy,
+        newDifficulty: dEasy,
+        newLapses: lapses
+      }
+    };
+  }
+
+  // Review (state === 2) - FSRS DSR model
+  const R = fsrsRetrievability(elapsedDays, curS);
+  const sAgain = fsrsForgetS(curD, curS, R);
+  const dAgain = fsrsNextD(curD, 1);
+
+  const sHard = fsrsRecallS(curD, curS, R, 2);
+  const dHard = fsrsNextD(curD, 2);
+  const hardDays = Math.min(maxDays, Math.max(1, fsrsIntervalDays(sHard * mult, dr, maxDays, card.id + ":h")));
+
+  const sGood = fsrsRecallS(curD, curS, R, 3);
+  const dGood = fsrsNextD(curD, 3);
+  const goodDays = Math.min(maxDays, Math.max(Math.min(maxDays, hardDays + 1), fsrsIntervalDays(sGood * mult, dr, maxDays, card.id + ":g")));
+
+  const sEasy = fsrsRecallS(curD, curS, R, 4);
+  const dEasy = fsrsNextD(curD, 4);
+  const easyDays = Math.min(maxDays, Math.max(Math.min(maxDays, goodDays + 1), fsrsIntervalDays(sEasy * mult, dr, maxDays, card.id + ":e")));
+
+  return {
+    again: {
+      text: `< ${againMinutes} min`,
+      ms: againMinutes * 60 * 1000,
+      newInterval: againMinutes / 1440,
+      newEase: Math.max(1.3, ease - 0.2),
+      newReps: 0,
+      newState: 3,
+      newStability: sAgain,
+      newDifficulty: dAgain,
+      newLapses: lapses + 1
+    },
+    hard: {
+      text: formatDays(hardDays),
+      ms: hardDays * 86400000,
+      newInterval: hardDays,
+      newEase: Math.max(1.3, ease - 0.15),
+      newReps: reps + 1,
+      newState: 2,
+      newStability: sHard,
+      newDifficulty: dHard,
+      newLapses: lapses
+    },
+    good: {
+      text: formatDays(goodDays),
+      ms: goodDays * 86400000,
+      newInterval: goodDays,
+      newEase: ease,
+      newReps: reps + 1,
+      newState: 2,
+      newStability: sGood,
+      newDifficulty: dGood,
+      newLapses: lapses
+    },
+    easy: {
+      text: formatDays(easyDays),
+      ms: easyDays * 86400000,
+      newInterval: easyDays,
+      newEase: ease + 0.15,
+      newReps: reps + 1,
+      newState: 2,
+      newStability: sEasy,
+      newDifficulty: dEasy,
+      newLapses: lapses
+    }
+  };
+}
+
 function calcNextIntervals(card, deckArg) {
+  return calcFsrsNextIntervals(card, deckArg);
   const srs = getCardSrsObj(card);
   const reps = srs.reps || 0;
   const ease = srs.ease || 2.5;
@@ -4676,6 +4898,9 @@ async function rateCard(ratingKey) {
     srsTarget.due = nextDueTs;
     srsTarget.lastReview = Date.now();
     srsTarget.state = (typeof choice.newState === "number") ? choice.newState : (ratingKey === "again" ? 1 : 2);
+    if (typeof choice.newStability === "number") srsTarget.stability = choice.newStability;
+    if (typeof choice.newDifficulty === "number") srsTarget.difficulty = choice.newDifficulty;
+    if (typeof choice.newLapses === "number") srsTarget.lapses = choice.newLapses;
     const scKey = cardInDeck.id;
     if (ratingKey === "again" || ratingKey === "hard") {
       if (typeof _sessionStruggledCards !== "undefined") _sessionStruggledCards.add(scKey);
@@ -5411,6 +5636,7 @@ function getDefaultProProfile() {
     lessonLength: 0,
     lessonLengthEnabled: false,
     maxIntervalDays: 90,
+    desiredRetention: 0.90,
     boostUntil: 0,
     unlockedThemes: ["default"],
     activeTheme: "default",
@@ -7140,16 +7366,20 @@ function openSyncModal(msg = "") {
   const dg = document.getElementById("selProDailyGoal");
   const ll = document.getElementById("selProLessonLen");
   const mi = document.getElementById("selProMaxInterval");
+  const ret = document.getElementById("selProRetention");
   const snd = document.getElementById("chkProSoundSettings");
   if (dg) dg.value = String(prof.dailyGoal || 20);
   if (ll) ll.value = String(prof.lessonLengthEnabled ? (prof.lessonLength ?? 0) : 0);
   if (mi) mi.value = String(prof.maxIntervalDays || 90);
+  if (ret) ret.value = String((prof.desiredRetention || 0.90).toFixed(2));
   if (snd) snd.checked = prof.soundEnabled !== false;
   document.getElementById("inpSyncToken").value = cfg.token || "";
   document.getElementById("inpSyncGistId").value = cfg.gistId || "";
   document.getElementById("syncStatusMsg").innerText = msg;
   document.getElementById("syncModal").classList.add("active");
 }
+const _selRet = document.getElementById("selProRetention");
+if (_selRet) _selRet.onchange = (e) => { const p = loadProProfile(); p.desiredRetention = parseFloat(e.target.value) || 0.90; saveProProfile(p); };
 const _chkSndSet = document.getElementById("chkProSoundSettings");
 if (_chkSndSet) _chkSndSet.onchange = (e) => { const p = loadProProfile(); p.soundEnabled = !!e.target.checked; saveProProfile(p); };
 async function runCloudSync(silentIfUnconfigured = false) {
@@ -7262,7 +7492,7 @@ async function runCloudSync(silentIfUnconfigured = false) {
         const rBetter = rLast > lLast || (rLast === lLast && (rReps > lReps || (rReps === lReps && ((rc.due || 0) > (lc.due || 0) || (rc.state || 0) > (lc.state || 0)))));
         if (rBetter) {
           changed = true; mergedCardUpdates++;
-          lc = { ...lc, interval: rc.interval || 0, reps: rc.reps || 0, ease: rc.ease || 2.5, due: rc.due || 0, state: rc.state || 0, lastReview: rc.lastReview || 0, strugglePts: rc.strugglePts || 0 };
+          lc = { ...lc, interval: rc.interval || 0, reps: rc.reps || 0, ease: rc.ease || 2.5, due: rc.due || 0, state: rc.state || 0, lastReview: rc.lastReview || 0, strugglePts: rc.strugglePts || 0, stability: rc.stability || 0, difficulty: rc.difficulty || 0, lapses: rc.lapses || 0 };
         }
         if (rc.rev && (!lc.rev || (rc.rev.lastReview || 0) > (lc.rev.lastReview || 0) || (rc.rev.reps || 0) > (lc.rev.reps || 0) || (rc.rev.due || 0) > (lc.rev.due || 0))) {
           changed = true;
@@ -7311,6 +7541,9 @@ async function runCloudSync(silentIfUnconfigured = false) {
             state: rc.state || 0,
             lastReview: rc.lastReview || 0,
             strugglePts: rc.strugglePts || 0,
+            stability: rc.stability || 0,
+            difficulty: rc.difficulty || 0,
+            lapses: rc.lapses || 0,
             rev: rc.rev || null
           }))
         };
@@ -7344,6 +7577,7 @@ async function runCloudSync(silentIfUnconfigured = false) {
         interval: c.interval || 0, reps: c.reps || 0,
         ease: c.ease || 2.5, due: c.due || 0, state: c.state || 0, lastReview: c.lastReview || 0,
         strugglePts: c.strugglePts || 0,
+        stability: c.stability || 0, difficulty: c.difficulty || 0, lapses: c.lapses || 0,
         rev: c.rev || null
       }))
     }));
