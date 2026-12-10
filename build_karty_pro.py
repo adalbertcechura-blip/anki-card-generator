@@ -716,7 +716,7 @@ PRO_DASHBOARD_HTML = r"""
       <div class="pro-dash-block">
         <div class="pro-dash-top">
           <span id="proDashRank">Úroveň 1 – Začátečník</span>
-          <span id="proDashXpText" style="color:var(--text-muted); font-size:0.76rem;">0 / 45 XP</span>
+          <span id="proDashXpText" style="color:var(--text-muted); font-size:0.76rem;">0 / 250 XP</span>
         </div>
         <div class="pro-bar-track"><div class="pro-bar-fill pro-bar-xp" id="proDashXpBar" style="width:0%;"></div></div>
       </div>
@@ -980,10 +980,27 @@ PRO_MODALS_HTML = r"""
           <strong style="font-size:0.95rem;">Pád karet (Meteority)</strong>
           <span style="font-size:0.76rem; color:var(--text-muted);">Vyberte odpověď dřív, než karta dopadne (+2 b./karta)</span>
         </button>
-        <button class="game-tile" id="btnStartScramble">
-          <strong style="font-size:0.95rem;">Skládání slov a vět</strong>
-          <span style="font-size:0.76rem; color:var(--text-muted);">Poskládejte rozházená písmena nebo slova (+8 b.)</span>
+        <button class="game-tile" id="btnStartTrueFalse">
+          <strong style="font-size:0.95rem;">Pravda nebo lež (10 kol)</strong>
+          <span style="font-size:0.76rem; color:var(--text-muted);">Rozhodněte rychle, zda zadání a odpověď patří k sobě (+15 b.)</span>
         </button>
+      </div>
+      <div style="margin-top:12px; padding-top:10px; border-top:1px solid var(--border-color);">
+        <div style="font-size:0.78rem; font-weight:700; color:var(--text-muted); margin-bottom:8px;">Šachy &amp; Logika (bez potřeby odemknutí karet)</div>
+        <div class="games-menu-grid">
+          <button class="game-tile" id="btnOpenChessPlay">
+            <strong style="font-size:0.95rem;">♟️ Šachy proti AI</strong>
+            <span style="font-size:0.76rem; color:var(--text-muted);">3 obtížnosti, 10 min na hráče, los barvy</span>
+          </button>
+          <button class="game-tile" id="btnOpenChessBlind">
+            <strong style="font-size:0.95rem;">🎯 Slepá šachovnice</strong>
+            <span style="font-size:0.76rem; color:var(--text-muted);">10kolový trénink souřadnic a polí</span>
+          </button>
+          <button class="game-tile" id="btnOpenMathLogic">
+            <strong style="font-size:0.95rem;">🧮 Matematika &amp; Logika</strong>
+            <span style="font-size:0.76rem; color:var(--text-muted);">Soustavy, bity, modulo, hradla, kombinatorika</span>
+          </button>
+        </div>
       </div>
     </div>
 
@@ -1021,13 +1038,18 @@ PRO_MODALS_HTML = r"""
       <div class="quiz-grid" id="gravOptionsGrid"></div>
     </div>
 
-    <div id="gameScramblePane" style="display:none;">
-      <div id="scramblePromptBox" style="font-weight:700; margin-bottom:8px;"></div>
-      <div class="scramble-answer" id="scrambleAnswerBox"></div>
-      <div class="scramble-bank" id="scrambleBankBox"></div>
-      <div style="display:flex; justify-content:space-between; gap:8px;">
-        <button class="btn btn-sm" id="btnScrambleClear">Vymazat</button>
-        <button class="btn btn-sm btn-primary" id="btnScrambleNext">Další slovo</button>
+    <div id="gameTrueFalsePane" style="display:none;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+        <span id="tfRoundLabel" style="font-weight:700; font-size:0.86rem;">Kolo 1 / 10</span>
+        <span id="tfScoreLabel" style="font-weight:700; color:var(--accent); font-size:0.86rem;">Skóre: 0</span>
+      </div>
+      <div id="tfPromptBox" style="padding:12px; background:var(--bg-main); border:1px solid var(--border-color); border-radius:10px; font-weight:700; margin-bottom:8px; text-align:center;"></div>
+      <div style="text-align:center; font-size:0.76rem; color:var(--text-muted); margin-bottom:6px;">Patří k sobě s tímto pojmem?</div>
+      <div id="tfCandidateBox" style="padding:12px; background:var(--bg-surface); border:1px solid var(--border-highlight); border-radius:10px; font-weight:700; margin-bottom:10px; text-align:center;"></div>
+      <div id="tfFeedbackBox" style="display:none; padding:8px 10px; border-radius:8px; font-size:0.84rem; margin-bottom:8px; text-align:center; font-weight:700;"></div>
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+        <button class="btn btn-primary" id="btnTfTrue" style="padding:12px; font-size:0.96rem;">✓ Pravda</button>
+        <button class="btn" id="btnTfFalse" style="padding:12px; font-size:0.96rem; border-color:#c96868; color:#f2a2a2;">✕ Lež</button>
       </div>
     </div>
   </div>
@@ -1332,9 +1354,10 @@ async function computeProStreakAndFreeze() {
 
 function getLevelInfo(xpVal) {
   const xp = Math.max(0, xpVal || 0);
-  const level = Math.floor(Math.sqrt(xp / 45)) + 1;
-  const curLvXp = Math.pow(level - 1, 2) * 45;
-  const nextLvXp = Math.pow(level, 2) * 45;
+  const step = 250;
+  const level = Math.floor(Math.sqrt(xp / step)) + 1;
+  const curLvXp = Math.pow(level - 1, 2) * step;
+  const nextLvXp = Math.pow(level, 2) * step;
   const ranks = ["Začátečník", "Stopař", "Sběratel", "Průzkumník", "Znalec", "Mistr", "Velmistr", "Legenda"];
   const rank = ranks[Math.min(ranks.length - 1, Math.floor((level - 1) / 2))];
   const pct = Math.min(100, Math.round(((xp - curLvXp) / Math.max(1, nextLvXp - curLvXp)) * 100));
@@ -1903,20 +1926,30 @@ function openSkillPath(deck) {
   listEl.innerHTML = "";
   const chunkSize = 15;
   const totalChunks = Math.max(1, Math.ceil(deck.cards.length / chunkSize));
+  const isLearned = (c) => (c.interval || 0) >= 1 || (c.reps || 0) > 0 || (c.rev && ((c.rev.interval || 0) >= 1 || (c.rev.reps || 0) > 0));
+  const totalLearned = deck.cards.filter(isLearned).length;
+  const completedLessons = Math.floor(totalLearned / chunkSize);
+
+  const summaryEl = document.createElement("div");
+  summaryEl.style.cssText = "padding:8px 12px; margin-bottom:8px; border-radius:8px; background:var(--bg-surface); border:1px solid var(--border-color); font-size:0.82rem; display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px;";
+  summaryEl.innerHTML = `<span>Dokončeno lekcí: <strong>${completedLessons} / ${totalChunks}</strong></span><span style="color:var(--text-muted);">Naučeno ${totalLearned} / ${deck.cards.length} karet</span>`;
+  listEl.appendChild(summaryEl);
+
   for (let i = 0; i < totalChunks; i++) {
     const start = i * chunkSize;
     const end = Math.min(deck.cards.length, start + chunkSize);
     const slice = deck.cards.slice(start, end);
-    const doneInSlice = slice.filter(c => (c.interval || 0) >= 1).length;
-    const isCompleted = doneInSlice === slice.length && slice.length > 0;
+    const doneInSlice = slice.filter(isLearned).length;
+    const effectiveDone = Math.max(doneInSlice, Math.min(slice.length, Math.max(0, totalLearned - start)));
+    const isCompleted = effectiveDone >= slice.length && slice.length > 0;
     const node = document.createElement("div");
     node.className = `skill-node ${isCompleted ? "completed" : ""}`;
     node.innerHTML = `
       <div>
         <div style="font-weight:700; font-size:0.9rem;">Lekce ${i + 1}</div>
-        <div style="font-size:0.75rem; color:var(--text-muted);">Karty ${start + 1}–${end} (${doneInSlice}/${slice.length} splněno)</div>
+        <div style="font-size:0.75rem; color:var(--text-muted);">Karty ${start + 1}–${end} (${effectiveDone}/${slice.length} splněno)</div>
       </div>
-      <span style="font-weight:700; color:var(--accent);">${isCompleted ? "Hotovo" : "Start"}</span>
+      <span style="font-weight:700; color:var(--accent);">${isCompleted ? "✓ Hotovo" : (effectiveDone > 0 ? "Pokračovat" : "Start")}</span>
     `;
     node.onclick = () => {
       document.getElementById("skillPathModal").classList.remove("active");
@@ -2225,7 +2258,7 @@ function stopAllMiniGames() {
 }
 function showGamePane(paneId) {
   stopAllMiniGames();
-  ["gamesMenuPane", "gameTimedMatchPane", "gameBossPane", "gameGravityPane", "gameScramblePane"].forEach(id => {
+  ["gamesMenuPane", "gameTimedMatchPane", "gameBossPane", "gameGravityPane", "gameTrueFalsePane"].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.style.display = id === paneId ? "block" : "none";
   });
@@ -2453,14 +2486,32 @@ document.getElementById("btnStartTimedMatch").onclick = async () => {
     }
   }
 
+  function getSideKey(sideObj) {
+    if (!sideObj) return "";
+    const txt = (sideObj.text || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().toLowerCase();
+    const imgs = Array.isArray(sideObj.imgs) ? sideObj.imgs.join("|") : "";
+    return txt + "::" + imgs;
+  }
+
+  function makeSlotsForCard(c) {
+    const pair = getSelectedGamePair(c);
+    const lKey = getSideKey(pair.promptSide);
+    const rKey = getSideKey(pair.answerSide);
+    return {
+      left: { id: c.id, side: "L", sideObj: pair.promptSide, valKey: lKey, expectedRightKey: rKey, el: null },
+      right: { id: c.id, side: "R", sideObj: pair.answerSide, valKey: rKey, expectedLeftKey: lKey, el: null }
+    };
+  }
+
   function dealRound() {
     matchedInRound = 0;
     first = null;
     roundLocked = false;
     timeLeft = ROUND_TIMES[roundIdx];
     const sample = [...seenCards].sort(() => Math.random() - 0.5).slice(0, VISIBLE_SLOTS);
-    leftSlots = sample.map(c => ({ id: c.id, side: "L", sideObj: getSelectedGamePair(c).promptSide, el: null }));
-    rightSlots = sample.map(c => ({ id: c.id, side: "R", sideObj: getSelectedGamePair(c).answerSide, el: null }));
+    const built = sample.map(makeSlotsForCard);
+    leftSlots = built.map(x => x.left);
+    rightSlots = built.map(x => x.right);
     leftSlots.sort(() => Math.random() - 0.5);
     rightSlots.sort(() => Math.random() - 0.5);
     updateLabels();
@@ -2478,7 +2529,11 @@ document.getElementById("btnStartTimedMatch").onclick = async () => {
       return;
     }
 
-    if (first.slot.id === slot.id) {
+    const lSlot = first.slot.side === "L" ? first.slot : slot;
+    const rSlot = first.slot.side === "R" ? first.slot : slot;
+    const isExactMatch = lSlot.id === rSlot.id;
+    const isValueMatch = lSlot.expectedRightKey && rSlot.valKey && lSlot.expectedRightKey === rSlot.valKey;
+    if (isExactMatch || isValueMatch) {
       const aSlot = first.slot, aBtn = first.btn;
       const bSlot = slot, bBtn = btn;
       first = null;
@@ -2514,8 +2569,9 @@ document.getElementById("btnStartTimedMatch").onclick = async () => {
         const lIdx = leftSlots.indexOf(aSlot.side === "L" ? aSlot : bSlot);
         const rIdx = rightSlots.indexOf(aSlot.side === "R" ? aSlot : bSlot);
         if (lIdx >= 0 && rIdx >= 0) {
-          const newL = { id: nextCard.id, side: "L", sideObj: pair.promptSide, el: null };
-          const newR = { id: nextCard.id, side: "R", sideObj: pair.answerSide, el: null };
+          const builtNew = makeSlotsForCard(nextCard);
+          const newL = builtNew.left;
+          const newR = builtNew.right;
           // Swap into random slot positions so new pair is shuffled
           const swapL = Math.floor(Math.random() * VISIBLE_SLOTS);
           const swapR = Math.floor(Math.random() * VISIBLE_SLOTS);
@@ -2683,62 +2739,83 @@ document.getElementById("btnUseTimeFreezeGrav").onclick = () => {
   p.powerups.timeFreeze--; saveProProfile(p); _gravFrozenUntil = Date.now() + 8000; showProToast("Pád karet zmrazen na 8 s!");
 };
 
-// 4. Word / Sentence Scramble
-let _scrPool = [], _scrDeckId = null, _scrTarget = "", _scrBuilt = [];
-document.getElementById("btnStartScramble").onclick = async () => {
+// 4. Pravda nebo lež (10 kol)
+let _tfPool = [], _tfDeckId = null, _tfRound = 0, _tfScore = 0, _tfIsTrue = true, _tfCorrectText = "", _tfLocked = false;
+document.getElementById("btnStartTrueFalse").onclick = async () => {
   const deck = await getSelectedGameDeck();
-  _scrPool = getSeenDeckCards(deck);
-  _scrDeckId = deck ? deck.id : null;
-  if (_scrPool.length < MIN_SEEN_FOR_GAMES) { alert(`Pro odemčení miniher musíte v balíčku projít alespoň ${MIN_SEEN_FOR_GAMES} karet.`); return; }
-  showGamePane("gameScramblePane");
-  nextScramble();
+  _tfPool = getSeenDeckCards(deck);
+  _tfDeckId = deck ? deck.id : null;
+  if (_tfPool.length < MIN_SEEN_FOR_GAMES) { alert(`Pro odemčení miniher musíte v balíčku projít alespoň ${MIN_SEEN_FOR_GAMES} karet.`); return; }
+  _tfRound = 0;
+  _tfScore = 0;
+  showGamePane("gameTrueFalsePane");
+  nextTrueFalse();
 };
-function nextScramble() {
-  const card = _scrPool[Math.floor(Math.random() * _scrPool.length)];
+function nextTrueFalse() {
+  _tfLocked = false;
+  const rLbl = document.getElementById("tfRoundLabel");
+  const sLbl = document.getElementById("tfScoreLabel");
+  const fb = document.getElementById("tfFeedbackBox");
+  if (rLbl) rLbl.innerText = `Kolo ${_tfRound + 1} / 10`;
+  if (sLbl) sLbl.innerText = `Skóre: ${_tfScore}`;
+  if (fb) fb.style.display = "none";
+
+  const card = _tfPool[Math.floor(Math.random() * _tfPool.length)];
   const pair = getSelectedGamePair(card);
-  _scrTarget = pair.textAnswer.split(/\s*[;/]\s*/)[0].trim();
-  renderGameSideInto(document.getElementById("scramblePromptBox"), pair.promptSide, _scrDeckId, "game-card-img-lg");
-  const words = _scrTarget.split(/\s+/).filter(Boolean);
-  const tokens = words.length > 1 ? words : _scrTarget.split("");
-  const isWordMode = words.length > 1;
-  const shuffled = tokens.map((val, idx) => ({ val, idx })).sort(() => Math.random() - 0.5);
-  _scrBuilt = [];
-  const ansBox = document.getElementById("scrambleAnswerBox");
-  const bankBox = document.getElementById("scrambleBankBox");
-  const renderScr = () => {
-    ansBox.innerHTML = "";
-    _scrBuilt.forEach(item => {
-      const c = document.createElement("button");
-      c.className = "scramble-chip";
-      c.innerText = item.val;
-      c.onclick = () => { _scrBuilt = _scrBuilt.filter(x => x.idx !== item.idx); renderScr(); };
-      ansBox.appendChild(c);
-    });
-    bankBox.innerHTML = "";
-    shuffled.forEach(item => {
-      if (_scrBuilt.some(x => x.idx === item.idx)) return;
-      const c = document.createElement("button");
-      c.className = "scramble-chip";
-      c.innerText = item.val;
-      c.onclick = async () => {
-        _scrBuilt.push(item);
-        renderScr();
-        const attempt = _scrBuilt.map(x => x.val).join(isWordMode ? " " : "");
-        if (attempt.toLowerCase() === _scrTarget.toLowerCase()) {
-          const p = loadProProfile(); p.points += 8; p.xp = (p.xp || 0) + 8; saveProProfile(p);
-          recordMinigameQuestProgress();
-          launchConfetti(); playProTone("level"); showProToast("Složeno správně! +8 b.");
-          await updateProHud();
-          setTimeout(nextScramble, 600);
-        }
-      };
-      bankBox.appendChild(c);
-    });
-  };
-  document.getElementById("btnScrambleClear").onclick = () => { _scrBuilt = []; renderScr(); };
-  renderScr();
+  renderGameSideInto(document.getElementById("tfPromptBox"), pair.promptSide, _tfDeckId, "game-card-img-lg");
+  _tfCorrectText = (pair.textAnswer || "").split(/\s*[;/]\s*/)[0].trim();
+
+  const others = _tfPool.filter(c => {
+    if (c.id === card.id) return false;
+    const op = getSelectedGamePair(c);
+    return (op.textAnswer || "").trim().toLowerCase() !== (pair.textAnswer || "").trim().toLowerCase();
+  });
+  _tfIsTrue = others.length === 0 ? true : Math.random() < 0.5;
+  let shownSide = pair.answerSide;
+  if (!_tfIsTrue) {
+    const decoy = others[Math.floor(Math.random() * others.length)];
+    shownSide = getSelectedGamePair(decoy).answerSide;
+  }
+  renderGameSideInto(document.getElementById("tfCandidateBox"), shownSide, _tfDeckId, "game-card-img");
 }
-document.getElementById("btnScrambleNext").onclick = nextScramble;
+async function handleTrueFalseChoice(userSaidTrue) {
+  if (_tfLocked) return;
+  _tfLocked = true;
+  const ok = userSaidTrue === _tfIsTrue;
+  const fb = document.getElementById("tfFeedbackBox");
+  if (ok) {
+    _tfScore++;
+    playProTone("good");
+    if (fb) {
+      fb.style.display = "block";
+      fb.style.background = "rgba(110,160,101,0.18)";
+      fb.style.color = "#8fd486";
+      fb.innerText = "Správně!";
+    }
+  } else {
+    playProTone("wrong");
+    if (fb) {
+      fb.style.display = "block";
+      fb.style.background = "rgba(217,83,79,0.18)";
+      fb.style.color = "#f2a2a2";
+      fb.innerText = _tfIsTrue ? "Chyba! Toto k sobě patří." : `Chyba! Správně je: ${_tfCorrectText || "jiná odpověď"}`;
+    }
+  }
+  _tfRound++;
+  if (_tfRound >= 10) {
+    const pts = Math.max(5, Math.round((_tfScore / 10) * 15));
+    const p = loadProProfile(); p.points += pts; p.xp = (p.xp || 0) + pts; saveProProfile(p);
+    recordMinigameQuestProgress();
+    launchConfetti(); playProTone("level");
+    showProToast(`Pravda nebo lež hotovo! (${_tfScore}/10) +${pts} b.`);
+    await updateProHud();
+    setTimeout(() => showGamePane("gamesMenuPane"), 900);
+  } else {
+    setTimeout(nextTrueFalse, ok ? 450 : 950);
+  }
+}
+document.getElementById("btnTfTrue").onclick = () => handleTrueFalseChoice(true);
+document.getElementById("btnTfFalse").onclick = () => handleTrueFalseChoice(false);
 document.getElementById("btnAddMilestone").onclick = async () => {
   const days = parseInt(document.getElementById("inpNewMsDays").value, 10);
   const title = document.getElementById("inpNewMsReward").value.trim() || `Milník ${days} dní`;
@@ -3364,7 +3441,10 @@ function onPlayableChessClick(sq, divEl) {
   else triggerAiMove();
 }
 
-document.getElementById("btnOpenChessPlay").onclick = () => startPlayableChessGame(false);
+document.getElementById("btnOpenChessPlay").onclick = () => {
+  document.getElementById("gamesModal").classList.remove("active");
+  startPlayableChessGame(false);
+};
 document.getElementById("btnChessNewGame").onclick = () => startPlayableChessGame(true);
 document.getElementById("selChessDiff").onchange = () => startPlayableChessGame(true);
 
@@ -3471,7 +3551,10 @@ function handleBlindChoice(opt) {
 }
 document.getElementById("btnCbOptA").onclick = () => handleBlindChoice("A");
 document.getElementById("btnCbOptB").onclick = () => handleBlindChoice("B");
-document.getElementById("btnOpenChessBlind").onclick = () => startChessBlindfold(false);
+document.getElementById("btnOpenChessBlind").onclick = () => {
+  document.getElementById("gamesModal").classList.remove("active");
+  startChessBlindfold(false);
+};
 
 // 2. MATH & LOGIC PUZZLES (10-round procedural generator)
 let _mlState = { cat: "mix", round: 0, total: 10, score: 0, current: null, answered: false };
@@ -3662,7 +3745,10 @@ function nextMathRound() {
   });
 }
 document.getElementById("btnMlNext").onclick = () => { _mlState.round++; nextMathRound(); };
-document.getElementById("btnOpenMathLogic").onclick = () => startMathLogicSession(false);
+document.getElementById("btnOpenMathLogic").onclick = () => {
+  document.getElementById("gamesModal").classList.remove("active");
+  startMathLogicSession(false);
+};
 document.querySelectorAll("#mathCatPills .math-cat-pill").forEach(btn => {
   btn.onclick = () => {
     document.querySelectorAll("#mathCatPills .math-cat-pill").forEach(x => x.classList.remove("active"));
@@ -3729,7 +3815,6 @@ html = html.replace('<section id="decksView">', '<section id="decksView">\n' + P
 assert '<div class="deck-list" id="deckList">' in html
 html = html.replace('<div class="deck-list" id="deckList">', PRO_EXTRA_BAR_HTML + '\n    <div class="deck-list" id="deckList">', 1)
 assert '<!-- Generováno dynamicky -->\n    </div>' in html
-html = html.replace('<!-- Generováno dynamicky -->\n    </div>', '<!-- Generováno dynamicky -->\n    </div>\n' + PRO_TRAINING_HTML, 1)
 
 assert '<div class="progress-pills">' in html
 html = html.replace('<div class="progress-pills">', '<span class="pro-combo-badge" id="proComboBadge">Combo 3x</span>\n        <div class="progress-pills">', 1)
@@ -3931,14 +4016,24 @@ function calcNextIntervals(card, deckArg) {
   if (fieldName === "__group__") {
     return (card.group && String(card.group).trim()) ? String(card.group).trim() : "Ostatní";
   }''',
-        '''function extractCardFieldValue(card, fieldName) {
+        '''function getDeckGroupValue(card, settings) {
+  const gf = (settings && settings.groupByField) ? settings.groupByField : "";
+  if (!gf) return "";
+  const fw = !!(settings && settings.groupFirstWord);
+  if (fw && gf !== "__first_letter__" && !gf.startsWith("__fw_field__:")) {
+    return extractCardFieldValue(card, "__fw_field__:" + gf);
+  }
+  return extractCardFieldValue(card, gf);
+}
+
+function extractCardFieldValue(card, fieldName) {
   if (!fieldName) return "";
   if (fieldName === "__group__") {
     return (card.group && String(card.group).trim()) ? String(card.group).trim() : "Ostatní";
   }
   if (fieldName === "__first_word_answer__") {
     const raw = (typeof extractTargetAnswer === "function" ? extractTargetAnswer(card, false) : "") || card.title || "";
-    const w = raw.replace(/<[^>]+>/g, " ").replace(/[*_`~()\[\]]/g, " ").trim().split(/\s+/)[0];
+    const w = raw.replace(/<[^>]+>/g, " ").replace(/[*_`~()\\[\\]]/g, " ").trim().split(/\\s+/)[0];
     return w ? w : "Nezařazeno";
   }
   if (fieldName === "__first_letter__") {
@@ -3950,7 +4045,7 @@ function calcNextIntervals(card, deckArg) {
     const realField = fieldName.slice("__fw_field__:".length);
     const val = extractCardFieldValue(card, realField);
     if (!val || val === "Nezařazeno") return "Nezařazeno";
-    return val.trim().split(/\s+/)[0] || "Nezařazeno";
+    return val.trim().split(/\\s+/)[0] || "Nezařazeno";
   }''',
     ),
     (
@@ -3962,15 +4057,63 @@ function calcNextIntervals(card, deckArg) {
         optsHtml += `<option value="${escapeHtml(fn)}" ${groupByField === fn ? "selected" : ""}>${escapeHtml(fn)}</option>`;
       });''',
         '''      let optsHtml = `<option value="">— Bez rozdělení —</option>`;
-      optsHtml += `<option value="__first_word_answer__" ${groupByField === "__first_word_answer__" ? "selected" : ""}>1. slovo odpovědi (rodové jméno)</option>`;
-      optsHtml += `<option value="__first_letter__" ${groupByField === "__first_letter__" ? "selected" : ""}>Podle počátečního písmene (A–Z)</option>`;
+      optsHtml += `<option value="__first_letter__" ${groupByField === "__first_letter__" ? "selected" : ""}>Podle abecedy (A–Z)</option>`;
       if (hasGroup) {
         optsHtml += `<option value="__group__" ${groupByField === "__group__" ? "selected" : ""}>Podle složky / tagu</option>`;
       }
       availFields.forEach(fn => {
         optsHtml += `<option value="${escapeHtml(fn)}" ${groupByField === fn ? "selected" : ""}>${escapeHtml(fn)}</option>`;
-        optsHtml += `<option value="__fw_field__:${escapeHtml(fn)}" ${groupByField === "__fw_field__:" + fn ? "selected" : ""}>1. slovo: ${escapeHtml(fn)}</option>`;
       });''',
+    ),
+    (
+        '''      cfgRow.innerHTML = `
+        <span style="font-size:0.82rem; color:#95ab9e; font-weight:600;">Rozdělit podle:</span>
+        <select class="sel-subdeck-field" style="background:#0c120e; color:#edf5f0; border:1px solid #3b6348; border-radius:6px; padding:4px 8px; font-size:0.84rem;">
+          ${optsHtml}
+        </select>
+      `;
+      cfgRow.querySelector(".sel-subdeck-field").onchange = async (ev) => {
+        deck.settings = deck.settings || {};
+        deck.settings.groupByField = ev.target.value;
+        _expandedSubdeckPanels.add(deck.id);
+        await dbSaveDeck(deck);
+        await loadDeckList();
+      };''',
+        '''      const firstWordOn = !!(deck.settings && deck.settings.groupFirstWord);
+      cfgRow.innerHTML = `
+        <span style="font-size:0.82rem; color:#95ab9e; font-weight:600;">Rozdělit podle:</span>
+        <select class="sel-subdeck-field" style="background:#0c120e; color:#edf5f0; border:1px solid #3b6348; border-radius:6px; padding:4px 8px; font-size:0.84rem;">
+          ${optsHtml}
+        </select>
+        <label style="display:inline-flex; align-items:center; gap:5px; font-size:0.82rem; color:#edf5f0; cursor:pointer; user-select:none;">
+          <input type="checkbox" class="chk-subdeck-firstword" ${firstWordOn ? "checked" : ""}>
+          1. slovo
+        </label>
+      `;
+      cfgRow.querySelector(".sel-subdeck-field").onchange = async (ev) => {
+        deck.settings = deck.settings || {};
+        deck.settings.groupByField = ev.target.value;
+        _expandedSubdeckPanels.add(deck.id);
+        await dbSaveDeck(deck);
+        await loadDeckList();
+      };
+      cfgRow.querySelector(".chk-subdeck-firstword").onchange = async (ev) => {
+        deck.settings = deck.settings || {};
+        deck.settings.groupFirstWord = !!ev.target.checked;
+        _expandedSubdeckPanels.add(deck.id);
+        await dbSaveDeck(deck);
+        await loadDeckList();
+      };''',
+    ),
+    (
+        '''          const gVal = extractCardFieldValue(c, groupByField);''',
+        '''          const gVal = getDeckGroupValue(c, deck.settings);''',
+    ),
+    (
+        '''  const activePool = (currentSubdeckFilter && groupField)
+    ? currentDeck.cards.filter(c => extractCardFieldValue(c, groupField) === currentSubdeckFilter)''',
+        '''  const activePool = (currentSubdeckFilter && groupField)
+    ? currentDeck.cards.filter(c => getDeckGroupValue(c, currentDeck.settings) === currentSubdeckFilter)''',
     ),
     (
         '''function extractTargetAnswer(card, isReverse) {
