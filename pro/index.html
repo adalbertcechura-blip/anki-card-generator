@@ -7047,6 +7047,40 @@ async function runCloudSync(silentIfUnconfigured = false) {
       if (changed) await dbSaveDeck(d);
     }
 
+    let createdDecks = 0;
+    for (const rd of remDecks) {
+      if (!rd || !rd.name) continue;
+      const exists = localDecks.some(d => (rd.id && d.id === rd.id) || normName(d.name) === normName(rd.name));
+      if (!exists && Array.isArray(rd.cards) && rd.cards.length > 0 && rd.cards.some(c => c.front || c.back)) {
+        const newDeck = {
+          id: rd.id || ("deck_" + Date.now() + "_" + createdDecks),
+          name: rd.name,
+          createdAt: rd.createdAt || Date.now(),
+          settings: rd.settings || {},
+          history: Array.isArray(rd.history) ? rd.history : [],
+          cards: rd.cards.map(rc => ({
+            id: rc.id || ("card_" + Math.random().toString(36).slice(2, 10)),
+            title: rc.title || "",
+            front: rc.front || "",
+            back: rc.back || "",
+            answer: rc.answer || "",
+            group: rc.group || "",
+            interval: rc.interval || 0,
+            reps: rc.reps || 0,
+            ease: rc.ease || 2.5,
+            due: rc.due || 0,
+            state: rc.state || 0,
+            lastReview: rc.lastReview || 0,
+            strugglePts: rc.strugglePts || 0,
+            rev: rc.rev || null
+          }))
+        };
+        await dbSaveDeck(newDeck);
+        localDecks.push(newDeck);
+        createdDecks++;
+      }
+    }
+
     // Merge reviews for heatmap
     const revKey = (r) => `${r.dateStr || ""}|${r.cardId || ""}|${r.deckId || ""}|${r.interval || 0}`;
     const localRevSet = new Set(localReviews.map(revKey));
@@ -7067,7 +7101,8 @@ async function runCloudSync(silentIfUnconfigured = false) {
       settings: d.settings || {},
       history: Array.isArray(d.history) ? d.history.slice(-2000) : [],
       cards: (d.cards || []).map(c => ({
-        id: c.id, title: c.title, interval: c.interval || 0, reps: c.reps || 0,
+        id: c.id, title: c.title, front: c.front || "", back: c.back || "", answer: c.answer || "", group: c.group || "",
+        interval: c.interval || 0, reps: c.reps || 0,
         ease: c.ease || 2.5, due: c.due || 0, state: c.state || 0, lastReview: c.lastReview || 0,
         strugglePts: c.strugglePts || 0,
         rev: c.rev || null
@@ -7112,7 +7147,7 @@ async function runCloudSync(silentIfUnconfigured = false) {
     if (typeof loadDeckList === "function") await loadDeckList();
     if (typeof renderHeatmap === "function") await renderHeatmap();
     await updateProHud();
-    showProToast(`Synchronizováno! (${mergedCardUpdates} aktualizací karet)`);
+    showProToast(`Synchronizováno! (${createdDecks} nových balíčků, ${mergedCardUpdates} aktualizací karet)`);
     const sm = document.getElementById("syncStatusMsg");
     if (sm) sm.innerText = "Hotovo! Postup je synchronizován.";
   } catch (err) {
