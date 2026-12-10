@@ -959,6 +959,7 @@ PRO_MODALS_HTML = r"""
 
     <div id="gamesMenuPane">
       <div id="gamesUnlockInfo" style="font-size:0.82rem; color:var(--text-muted); margin-bottom:8px;"></div>
+      <select id="selGameSubdeck" class="select-sm" style="display:none; width:100%; margin-bottom:8px;"></select>
       <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:10px;">
         <label style="font-size:0.78rem; color:var(--text-muted);">Otázka (zadání):
           <select id="selGamePromptField" class="select-sm" style="width:100%; margin-top:3px;"></select>
@@ -2285,15 +2286,22 @@ async function updateGamesLockState() {
   });
 }
 const GAME_FIELDS_KEY = "karty_game_fields_v1";
-function extractFirstCardImage(card) {
+function extractAllCardImages(card) {
   const combined = `${card.front || ""}\n${card.back || ""}`;
-  const m1 = combined.match(/!\[\[([^\]]+)\]\]/);
-  if (m1) return m1[1].split("|")[0].trim();
-  const m2 = combined.match(/!\[[^\]]*\]\(([^)]+)\)/);
-  if (m2) return m2[1].trim();
-  const m3 = combined.match(/<img[^>]+src=["']([^"']+)["']/i);
-  if (m3) return m3[1].trim();
-  return "";
+  const imgs = [];
+  const add = (src) => { const s = (src || "").trim(); if (s && !imgs.includes(s)) imgs.push(s); };
+  for (const m of combined.matchAll(/!\[\[([^\]]+)\]\]/g)) add(m[1].split("|")[0]);
+  for (const m of combined.matchAll(/!\[[^\]]*\]\(([^)]+)\)/g)) add(m[1]);
+  for (const m of combined.matchAll(/<img[^>]+src=["']([^"']+)["']/gi)) add(m[1]);
+  return imgs;
+}
+function extractFirstCardImage(card) {
+  const imgs = extractAllCardImages(card);
+  return imgs[0] || "";
+}
+function extractRandomCardImage(card) {
+  const imgs = extractAllCardImages(card);
+  return imgs.length ? imgs[Math.floor(Math.random() * imgs.length)] : "";
 }
 function extractCardLabeledFields(card) {
   const map = {};
@@ -2357,7 +2365,7 @@ function populateGameFieldSelectors(deck) {
 }
 function resolveFieldSide(card, spec, fallbackText) {
   if (spec === "__image__") {
-    const fn = extractFirstCardImage(card);
+    const fn = extractRandomCardImage(card);
     if (fn) return { type: "image", src: fn, key: "img:" + fn };
   }
   if (spec === "__title__") {
@@ -2408,6 +2416,46 @@ async function renderGameSideInto(el, sideObj, deckId, imgClass = "game-card-img
   }
 }
 
+function populateGameSubdeckSelector(deck) {
+  const selSub = document.getElementById("selGameSubdeck");
+  if (!selSub) return;
+  const gf = (deck && deck.settings && deck.settings.groupByField) ? deck.settings.groupByField : "";
+  if (!deck || !gf || typeof getDeckGroupValue !== "function") {
+    selSub.style.display = "none";
+    selSub.innerHTML = `<option value="">Všechny podbalíčky</option>`;
+    return;
+  }
+  const prevVal = selSub.value || "";
+  const seen = getSeenDeckCards(deck);
+  const counts = new Map();
+  seen.forEach(c => {
+    const k = getDeckGroupValue(c, deck.settings) || "Ostatní";
+    counts.set(k, (counts.get(k) || 0) + 1);
+  });
+  const keys = Array.from(counts.keys()).sort((a, b) => a.localeCompare(b, "cs"));
+  if (keys.length === 0) {
+    selSub.style.display = "none";
+    selSub.innerHTML = `<option value="">Všechny podbalíčky</option>`;
+    return;
+  }
+  let html = `<option value="">Všechny podbalíčky (viděno ${seen.length})</option>`;
+  keys.forEach(k => {
+    html += `<option value="${escapeHtml(k)}">${escapeHtml(k)} (viděno ${counts.get(k)})</option>`;
+  });
+  selSub.innerHTML = html;
+  if (prevVal && keys.includes(prevVal)) selSub.value = prevVal;
+  selSub.style.display = "block";
+}
+function getGamePoolCards(deck) {
+  const seen = getSeenDeckCards(deck);
+  const subVal = document.getElementById("selGameSubdeck")?.value || "";
+  const gf = (deck && deck.settings && deck.settings.groupByField) ? deck.settings.groupByField : "";
+  if (subVal && gf && typeof getDeckGroupValue === "function") {
+    return seen.filter(c => getDeckGroupValue(c, deck.settings) === subVal);
+  }
+  return seen;
+}
+
 async function openGamesHub(preselectedDeckId = null) {
   const decks = await dbGetAllDecks();
   const sel = document.getElementById("selGameDeck");
@@ -2418,6 +2466,7 @@ async function openGamesHub(preselectedDeckId = null) {
   });
   showGamePane("gamesMenuPane");
   const curDeck = await getSelectedGameDeck();
+  populateGameSubdeckSelector(curDeck);
   populateGameFieldSelectors(curDeck);
   await updateGamesLockState();
   document.getElementById("gamesModal").classList.add("active");
@@ -2425,7 +2474,11 @@ async function openGamesHub(preselectedDeckId = null) {
 document.getElementById("selGameDeck").onchange = async () => {
   showGamePane("gamesMenuPane");
   const d = await getSelectedGameDeck();
+  populateGameSubdeckSelector(d);
   populateGameFieldSelectors(d);
+  await updateGamesLockState();
+};
+document.getElementById("selGameSubdeck").onchange = async () => {
   await updateGamesLockState();
 };
 async function getSelectedGameDeck() {
@@ -2440,8 +2493,10 @@ document.getElementById("btnGameBackMenu").onclick = () => showGamePane("gamesMe
 let _tmFreezeUntil = 0;
 document.getElementById("btnStartTimedMatch").onclick = async () => {
   const deck = await getSelectedGameDeck();
-  const seenCards = getSeenDeckCards(deck);
-  if (seenCards.length < MIN_SEEN_FOR_GAMES) { alert(`Pro odemčení miniher musíte v balíčku projít alespoň ${MIN_SEEN_FOR_GAMES} karet.`); return; }
+  const allSeen = getSeenDeckCards(deck);
+  if (allSeen.length < MIN_SEEN_FOR_GAMES) { alert(`Pro odemčení miniher musíte v balíčku projít alespoň ${MIN_SEEN_FOR_GAMES} karet.`); return; }
+  const seenCards = getGamePoolCards(deck);
+  if (seenCards.length < 4) { alert("Ve vybraném podbalíčku musí být alespoň 4 viděné karty."); return; }
   showGamePane("gameTimedMatchPane");
 
   const ROUND_TIMES = [60, 50, 40, 32, 25];
@@ -2610,8 +2665,10 @@ document.getElementById("btnUseTimeFreezeMatch").onclick = () => {
 // 2. Boss Fight
 document.getElementById("btnStartBossFight").onclick = async () => {
   const deck = await getSelectedGameDeck();
-  const seenCards = getSeenDeckCards(deck);
-  if (seenCards.length < MIN_SEEN_FOR_GAMES) { alert(`Pro odemčení miniher musíte v balíčku projít alespoň ${MIN_SEEN_FOR_GAMES} karet.`); return; }
+  const allSeen = getSeenDeckCards(deck);
+  if (allSeen.length < MIN_SEEN_FOR_GAMES) { alert(`Pro odemčení miniher musíte v balíčku projít alespoň ${MIN_SEEN_FOR_GAMES} karet.`); return; }
+  const seenCards = getGamePoolCards(deck);
+  if (seenCards.length < 4) { alert("Ve vybraném podbalíčku musí být alespoň 4 viděné karty."); return; }
   showGamePane("gameBossPane");
   let bossHp = 100, playerHp = 5, bossCombo = 0;
   document.getElementById("bossNameLabel").innerText = `Boss: ${deck.name}`;
@@ -2672,8 +2729,10 @@ document.getElementById("btnStartBossFight").onclick = async () => {
 // 3. Gravity / Meteorites
 document.getElementById("btnStartGravity").onclick = async () => {
   const deck = await getSelectedGameDeck();
-  const seenCards = getSeenDeckCards(deck);
-  if (seenCards.length < MIN_SEEN_FOR_GAMES) { alert(`Pro odemčení miniher musíte v balíčku projít alespoň ${MIN_SEEN_FOR_GAMES} karet.`); return; }
+  const allSeen = getSeenDeckCards(deck);
+  if (allSeen.length < MIN_SEEN_FOR_GAMES) { alert(`Pro odemčení miniher musíte v balíčku projít alespoň ${MIN_SEEN_FOR_GAMES} karet.`); return; }
+  const seenCards = getGamePoolCards(deck);
+  if (seenCards.length < 4) { alert("Ve vybraném podbalíčku musí být alespoň 4 viděné karty."); return; }
   showGamePane("gameGravityPane");
   let score = 0, yPos = 0, lastTs = performance.now();
   _gravFrozenUntil = 0;
@@ -2740,12 +2799,15 @@ document.getElementById("btnUseTimeFreezeGrav").onclick = () => {
 };
 
 // 4. Pravda nebo lež (10 kol)
-let _tfPool = [], _tfDeckId = null, _tfRound = 0, _tfScore = 0, _tfIsTrue = true, _tfCorrectText = "", _tfLocked = false;
+let _tfPool = [], _tfDeck = null, _tfDeckId = null, _tfRound = 0, _tfScore = 0, _tfIsTrue = true, _tfCorrectText = "", _tfLocked = false;
 document.getElementById("btnStartTrueFalse").onclick = async () => {
   const deck = await getSelectedGameDeck();
-  _tfPool = getSeenDeckCards(deck);
+  const allSeen = getSeenDeckCards(deck);
+  if (allSeen.length < MIN_SEEN_FOR_GAMES) { alert(`Pro odemčení miniher musíte v balíčku projít alespoň ${MIN_SEEN_FOR_GAMES} karet.`); return; }
+  _tfDeck = deck;
+  _tfPool = getGamePoolCards(deck);
   _tfDeckId = deck ? deck.id : null;
-  if (_tfPool.length < MIN_SEEN_FOR_GAMES) { alert(`Pro odemčení miniher musíte v balíčku projít alespoň ${MIN_SEEN_FOR_GAMES} karet.`); return; }
+  if (_tfPool.length < 2) { alert("Ve vybraném podbalíčku musí být alespoň 2 viděné karty."); return; }
   _tfRound = 0;
   _tfScore = 0;
   showGamePane("gameTrueFalsePane");
@@ -2765,15 +2827,30 @@ function nextTrueFalse() {
   renderGameSideInto(document.getElementById("tfPromptBox"), pair.promptSide, _tfDeckId, "game-card-img-lg");
   _tfCorrectText = (pair.textAnswer || "").split(/\s*[;/]\s*/)[0].trim();
 
+  const ansNorm = (pair.textAnswer || "").trim().toLowerCase();
+  const firstAnsWord = (ansNorm.split(/\s+/)[0] || "");
+  const firstPromptWord = ((pair.textPrompt || "").trim().toLowerCase().split(/\s+/)[0] || "");
+  const gf = (_tfDeck && _tfDeck.settings && _tfDeck.settings.groupByField) ? _tfDeck.settings.groupByField : "";
+  const cardGrp = (gf && typeof getDeckGroupValue === "function") ? getDeckGroupValue(card, _tfDeck.settings) : "";
+
   const others = _tfPool.filter(c => {
     if (c.id === card.id) return false;
     const op = getSelectedGamePair(c);
-    return (op.textAnswer || "").trim().toLowerCase() !== (pair.textAnswer || "").trim().toLowerCase();
+    return (op.textAnswer || "").trim().toLowerCase() !== ansNorm;
   });
+  const similarOthers = others.filter(c => {
+    if (cardGrp && typeof getDeckGroupValue === "function" && getDeckGroupValue(c, _tfDeck.settings) === cardGrp) return true;
+    const op = getSelectedGamePair(c);
+    const owAns = ((op.textAnswer || "").trim().toLowerCase().split(/\s+/)[0] || "");
+    const owPrm = ((op.textPrompt || "").trim().toLowerCase().split(/\s+/)[0] || "");
+    return (firstAnsWord.length >= 3 && owAns === firstAnsWord) || (firstPromptWord.length >= 3 && owPrm === firstPromptWord);
+  });
+
   _tfIsTrue = others.length === 0 ? true : Math.random() < 0.5;
   let shownSide = pair.answerSide;
   if (!_tfIsTrue) {
-    const decoy = others[Math.floor(Math.random() * others.length)];
+    const decoyPool = similarOthers.length > 0 ? similarOthers : others;
+    const decoy = decoyPool[Math.floor(Math.random() * decoyPool.length)];
     shownSide = getSelectedGamePair(decoy).answerSide;
   }
   renderGameSideInto(document.getElementById("tfCandidateBox"), shownSide, _tfDeckId, "game-card-img");
