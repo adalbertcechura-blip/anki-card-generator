@@ -216,6 +216,23 @@ body.theme-lighthouse {
 .theme-preview-bar.active { display: flex; }
 #btnHelp, header .nav-actions { display: none !important; }
 body.studying-active .pro-hud { display: none !important; }
+body.studying-active header { display: none !important; }
+body.studying-active .study-header {
+  position: sticky;
+  top: 0;
+  z-index: 80;
+  background: var(--bg-main);
+  padding-top: max(6px, env(safe-area-inset-top));
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border-color);
+}
+#btnBackToDecks {
+  min-height: 36px;
+  padding: 6px 12px;
+  touch-action: manipulation;
+  position: relative;
+  z-index: 85;
+}
 header {
   background: var(--bg-main);
   border-bottom: 1px solid var(--border-color);
@@ -762,16 +779,6 @@ PRO_HEADER_HUD = r"""  <div class="pro-hud" id="proHud">
 
 PRO_DASHBOARD_HTML = r"""
     <div class="pro-dashboard" id="proDashboard">
-      <div class="pro-mascot-wrap">
-        <svg class="pro-mascot-svg" id="proMascotSvg" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <ellipse cx="32" cy="44" rx="11" ry="13" fill="var(--bg-surface)" stroke="var(--border-highlight)" stroke-width="2.5"/>
-          <path d="M10 31C10 18 20 10 32 10C44 10 54 18 54 31C54 34 50 36 32 36C14 36 10 34 10 31Z" fill="var(--accent)" stroke="var(--border-highlight)" stroke-width="2"/>
-          <circle cx="27" cy="42" r="2.2" fill="var(--text-main)"/>
-          <circle cx="37" cy="42" r="2.2" fill="var(--text-main)"/>
-          <path id="proMascotMouth" d="M28 48Q32 51 36 48" stroke="var(--text-main)" stroke-width="2" stroke-linecap="round"/>
-        </svg>
-        <div style="font-size:0.78rem; color:var(--text-muted); max-width:130px;" id="proMascotMsg">Připraven na lekci?</div>
-      </div>
       <div class="pro-dash-block">
         <div class="pro-dash-top">
           <span id="proDashRank">Úroveň 1 – Začátečník</span>
@@ -2327,6 +2334,12 @@ let _tmInterval = null, _gravRaf = null, _gravFrozenUntil = 0;
 function stopAllMiniGames() {
   if (_tmInterval) { clearInterval(_tmInterval); _tmInterval = null; }
   if (_gravRaf) { cancelAnimationFrame(_gravRaf); _gravRaf = null; }
+}
+const _btnBackDecksPro = document.getElementById("btnBackToDecks");
+if (_btnBackDecksPro) {
+  _btnBackDecksPro.addEventListener("click", () => {
+    if (_redWaitTimer) { clearInterval(_redWaitTimer); _redWaitTimer = null; }
+  });
 }
 function showGamePane(paneId) {
   stopAllMiniGames();
