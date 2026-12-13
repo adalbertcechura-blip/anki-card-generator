@@ -14,6 +14,7 @@ import genanki
 import time
 import json
 import io
+import csv
 import html
 import gc
 import concurrent.futures
@@ -40,6 +41,64 @@ from urllib3.util.retry import Retry
 from reportlab.graphics.shapes import Drawing
 from reportlab.graphics.barcode import qr
 import pypdf
+
+
+def read_csv_smart(file_or_path, nrows=None):
+    """Robustly read CSV/TSV files with automatic encoding and delimiter detection."""
+    if isinstance(file_or_path, (str, os.PathLike)):
+        with open(file_or_path, "rb") as f:
+            raw = f.read()
+    else:
+        file_or_path.seek(0)
+        raw = file_or_path.read()
+        file_or_path.seek(0)
+
+    text = None
+    for enc in ("utf-8-sig", "utf-8", "cp1250", "latin1"):
+        try:
+            text = raw.decode(enc)
+            break
+        except UnicodeDecodeError:
+            continue
+    if text is None:
+        text = raw.decode("utf-8", errors="replace")
+
+    sample = "\n".join(text.splitlines()[:20])
+    candidates = [";", ",", "\t", "|"]
+    try:
+        dialect = csv.Sniffer().sniff(sample, delimiters=",;\t|")
+        if dialect.delimiter in candidates:
+            candidates.remove(dialect.delimiter)
+            candidates.insert(0, dialect.delimiter)
+    except Exception:
+        first_line = sample.splitlines()[0] if sample.splitlines() else ""
+        candidates.sort(key=lambda d: first_line.count(d), reverse=True)
+
+    last_err = None
+    best_single = None
+    for sep in candidates:
+        try:
+            df = pd.read_csv(io.StringIO(text), sep=sep, nrows=nrows)
+            if len(df.columns) > 1:
+                return df
+            if best_single is None:
+                best_single = df
+        except Exception as err:
+            last_err = err
+
+    for sep in candidates:
+        try:
+            df = pd.read_csv(io.StringIO(text), sep=sep, engine="python", on_bad_lines="skip", nrows=nrows)
+            if len(df.columns) > 1:
+                return df
+            if best_single is None:
+                best_single = df
+        except Exception as err:
+            last_err = err
+
+    if best_single is not None:
+        return best_single
+    raise last_err if last_err else ValueError("Soubor CSV se nepodařilo přečíst.")
 
 _session = requests.Session()
 _adapter = HTTPAdapter(
@@ -7809,12 +7868,7 @@ with col_custom_card:
                             except Exception: pass
                         elif f_low.endswith('.csv'):
                             try:
-                                up_f.seek(0)
-                                _p_df = pd.read_csv(up_f, nrows=1)
-                                if len(_p_df.columns) <= 1:
-                                    up_f.seek(0)
-                                    _p_df = pd.read_csv(up_f, sep=';', nrows=1)
-                                up_f.seek(0)
+                                _p_df = read_csv_smart(up_f, nrows=1)
                                 peek_table_cols.extend([str(c) for c in _p_df.columns if str(c).strip()])
                             except Exception: pass
                         elif f_low.endswith(('.apkg', '.colpkg')):
@@ -7944,10 +7998,7 @@ with col_custom_card:
                                 if imported_zip_deck:
                                     st.session_state.imported_zip_deck_name = imported_zip_deck
                         elif f_low.endswith('.csv'):
-                            sub_df = pd.read_csv(up_f)
-                            if len(sub_df.columns) <= 1:
-                                up_f.seek(0)
-                                sub_df = pd.read_csv(up_f, sep=';')
+                            sub_df = read_csv_smart(up_f)
                             table_dfs.append(sub_df)
                         elif f_low.endswith('.txt'):
                             content = up_f.read().decode('utf-8', errors='replace')
@@ -8521,12 +8572,8 @@ if st.session_state.df is not None:
                         chosen_path = os.path.join(nom_dir, chosen_filename)
                         if os.path.isfile(chosen_path):
                             try:
-                                if chosen_filename.endswith('.csv'):
-                                    map_df = pd.read_csv(chosen_path)
-                                    if len(map_df.columns) <= 1:
-                                        map_df = pd.read_csv(chosen_path, sep=';')
-                                elif chosen_filename.endswith('.tsv'):
-                                    map_df = pd.read_csv(chosen_path, sep='\t')
+                                if chosen_filename.endswith(('.csv', '.tsv')):
+                                    map_df = read_csv_smart(chosen_path)
                                 else:
                                     map_df = pd.read_excel(chosen_path)
                                 loaded_source_name = chosen_filename
@@ -8807,7 +8854,7 @@ if st.session_state.df is not None:
                     if w_cit_file:
                         try:
                             if w_cit_file.name.lower().endswith(".csv"):
-                                w_mapping_df = pd.read_csv(w_cit_file)
+                                w_mapping_df = read_csv_smart(w_cit_file)
                             else:
                                 w_mapping_df = pd.read_excel(w_cit_file)
                             st.session_state["wizard_mapping_df"] = w_mapping_df
