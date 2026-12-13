@@ -4477,7 +4477,7 @@ async function loadDeckList() {
           if (!groups.has(gVal)) groups.set(gVal, []);
           groups.get(gVal).push(c);
         });
-        const sortedKeys = Array.from(groups.keys()).sort((a, b) => a.localeCompare(b, "cs"));
+        const sortedKeys = Array.from(groups.keys()).sort((a, b) => a.localeCompare(b, "cs", { numeric: true, sensitivity: "base" }));
         sortedKeys.forEach(gKey => {
           const gCards = groups.get(gKey);
           let gLearn = 0, gRev = 0, gNew = 0;
@@ -7016,7 +7016,7 @@ function populateGameSubdeckSelector(deck) {
     const k = getDeckGroupValue(c, deck.settings) || "Ostatní";
     counts.set(k, (counts.get(k) || 0) + 1);
   });
-  const keys = Array.from(counts.keys()).sort((a, b) => a.localeCompare(b, "cs"));
+  const keys = Array.from(counts.keys()).sort((a, b) => a.localeCompare(b, "cs", { numeric: true, sensitivity: "base" }));
   if (keys.length === 0) {
     selSub.style.display = "none";
     selSub.innerHTML = `<option value="">Všechny podbalíčky</option>`;

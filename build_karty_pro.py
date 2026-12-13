@@ -2651,7 +2651,7 @@ function populateGameSubdeckSelector(deck) {
     const k = getDeckGroupValue(c, deck.settings) || "Ostatní";
     counts.set(k, (counts.get(k) || 0) + 1);
   });
-  const keys = Array.from(counts.keys()).sort((a, b) => a.localeCompare(b, "cs"));
+  const keys = Array.from(counts.keys()).sort((a, b) => a.localeCompare(b, "cs", { numeric: true, sensitivity: "base" }));
   if (keys.length === 0) {
     selSub.style.display = "none";
     selSub.innerHTML = `<option value="">Všechny podbalíčky</option>`;
@@ -4180,6 +4180,10 @@ PRO_PATCHES = [
         '''        <button class="btn-mode-tgl" id="btnStudyRenameDeck" style="width:100%; border:1px solid var(--border-color); padding:7px 10px;" title="Přejmenovat tento balíček">Přejmenovat balíček</button>
         <button class="btn-mode-tgl" id="btnEditCurrentCard" style="width:100%; border:1px solid var(--border-color); padding:7px 10px;" title="Upravit tuto kartu">Upravit tuto kartu</button>
         <button class="btn-mode-tgl" id="btnOpenMatchFromStudy" style="width:100%; border:1px solid var(--border-color); padding:7px 10px;" title="Procvičit párováním dvojic">Párování dvojic</button>''',
+    ),
+    (
+        '''        const sortedKeys = Array.from(groups.keys()).sort((a, b) => a.localeCompare(b, "cs"));''',
+        '''        const sortedKeys = Array.from(groups.keys()).sort((a, b) => a.localeCompare(b, "cs", { numeric: true, sensitivity: "base" }));''',
     ),
     (
         '''        <button class="anki-menu-item btn-menu-subdecks">Podbalíčky${groupByField ? " (aktivní)" : ""}</button>''',
