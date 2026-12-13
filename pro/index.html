@@ -2105,6 +2105,10 @@ header {
           <button class="btn" id="btnPrevCard" style="flex:1;">← Předchozí</button>
           <button class="btn btn-primary" id="btnNextCard" style="flex:1;">Další →</button>
         </div>
+        <div id="quizletRateGrid" style="display:none; grid-template-columns:1fr 1fr; gap:10px; width:100%;">
+          <button class="btn btn-rate-again" id="btnQuizletUnknown" style="padding:12px; font-size:0.96rem; font-weight:700;">Neumím</button>
+          <button class="btn btn-primary" id="btnQuizletKnown" style="padding:12px; font-size:0.96rem; font-weight:700;">Umím</button>
+        </div>
       </div>
     </div>
   </section>
@@ -2118,6 +2122,7 @@ header {
       </p>
       <div style="display:flex; flex-direction:column; gap:10px;" id="finishedActions">
         <button class="btn btn-primary" id="btnStudyMoreNew" style="display:none;">Procvičit dalších 10 nových karet dnes</button>
+        <button class="btn btn-primary" id="btnQuizletRetryUnknown" style="display:none;">Procvičit jen to, co nešlo</button>
         <button class="btn" id="btnStudyAllAgain">Procvičit celý balíček znova (rychlý režim)</button>
         <button class="btn" id="btnFinishBackDecks">Zpět na přehled balíčků</button>
       </div>
@@ -2683,6 +2688,7 @@ header {
         </div>
       </div>
       <div style="font-size:0.78rem; color:#95ab9e;">Tip: 60 min = 1 hodina, 1440 min = 1 den. Nastavení se ukládá zvlášť pro každý balíček.</div>
+      <button class="btn btn-sm" id="btnSrsStartQuizlet" type="button" style="width:100%; margin-top:4px;">Spustit rychlé opakování (Umím / Neumím)</button>
       <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:4px;">
         <button class="btn btn-sm" id="btnSrsResetDef" type="button">Výchozí hodnoty</button>
         <button class="btn btn-primary btn-sm" id="btnSrsSave" type="button">Uložit nastavení</button>
@@ -4337,6 +4343,7 @@ async function loadDeckList() {
         <button class="anki-menu-item btn-menu-rename">Přejmenovat balíček</button>
         <button class="anki-menu-item btn-menu-skillpath">Cesta lekcí (uzly po 15)</button>
         <button class="anki-menu-item btn-menu-match">Párování dvojic</button>
+        <button class="anki-menu-item btn-menu-quizlet">Rychlé opakování (Umím / Neumím)</button>
         <button class="anki-menu-item btn-menu-subdecks">Podbalíčky${groupByField ? " (aktivní)" : ""}</button>
         <button class="anki-menu-item btn-menu-stats">Statistiky</button>
         <button class="anki-menu-item btn-menu-review">Procvičit vše (${deck.cards.length})</button>
@@ -4378,6 +4385,7 @@ async function loadDeckList() {
     };
     rowEl.querySelector(".btn-menu-skillpath").onclick = () => { menuEl.classList.remove("open"); openSkillPath(deck); };
     rowEl.querySelector(".btn-menu-match").onclick = () => { menuEl.classList.remove("open"); openMatchingGame(deck); };
+    rowEl.querySelector(".btn-menu-quizlet").onclick = () => { menuEl.classList.remove("open"); startQuizletReview(deck.id, null, null); };
     rowEl.querySelector(".btn-menu-subdecks").onclick = async () => {
       menuEl.classList.remove("open");
       if (_expandedSubdeckPanels.has(deck.id)) {
@@ -4496,7 +4504,7 @@ async function loadDeckList() {
             <button class="btn-deck-kebab btn-sub-review" title="Procvičit celý podbalíček" style="font-size:0.85rem;">↻</button>
           `;
           subEl.querySelector(".anki-subdeck-link").onclick = () => startStudy(deck.id, false, gKey);
-          subEl.querySelector(".btn-sub-review").onclick = () => startStudy(deck.id, true, gKey);
+          subEl.querySelector(".btn-sub-review").onclick = () => startQuizletReview(deck.id, gKey, null);
           listEl.appendChild(subEl);
         });
       }
@@ -6019,11 +6027,55 @@ function renderMobileWeekStrip(activeSet, frozenSet) {
 }
 
 // Wrap startStudy for Green -> Ready Red -> Blue queue order & time-aware Red queue
+let _quizletMode = false;
+let _quizletKnown = [];
+let _quizletUnknown = [];
+let _quizletDeckId = null;
+let _quizletSubdeck = null;
+let _quizletCustomCards = null;
+let _quizletLaunching = false;
+
+async function startQuizletReview(deckId, subdeckFilter = null, customCards = null) {
+  _quizletLaunching = true;
+  _quizletMode = true;
+  _quizletKnown = [];
+  _quizletUnknown = [];
+  _quizletDeckId = deckId;
+  _quizletSubdeck = subdeckFilter || null;
+  _quizletCustomCards = Array.isArray(customCards) ? [...customCards] : null;
+  try {
+    await startStudy(deckId, true, subdeckFilter, false, null);
+  } finally {
+    _quizletLaunching = false;
+  }
+}
+
+function answerQuizlet(knewIt) {
+  if (!_quizletMode || !currentCard) return;
+  if (knewIt) {
+    _quizletKnown.push(currentCard);
+    playProTone("good");
+  } else {
+    _quizletUnknown.push(currentCard);
+    playProTone("again");
+  }
+  sessionStats.newCount = Math.max(0, studyQueue.length - (currentIndex + 1));
+  sessionStats.dueCount = _quizletUnknown.length;
+  sessionStats.doneCount = _quizletKnown.length;
+  if (typeof updateProgressPills === "function") updateProgressPills();
+  currentIndex++;
+  loadCard(currentIndex);
+}
+
 const _origStartStudyPro = startStudy;
 let _sessionStruggledCards = new Set();
 let _waitingRedQueue = [];
 let _redWaitTimer = null;
 startStudy = async function(deckId, quickMode = false, subdeckFilter = null, keepExtra = false, sliceRange = null) {
+  if (!_quizletLaunching) {
+    _quizletMode = false;
+    _quizletCustomCards = null;
+  }
   _sessionStruggledCards = new Set();
   _waitingRedQueue = [];
   if (_redWaitTimer) { clearInterval(_redWaitTimer); _redWaitTimer = null; }
@@ -6031,6 +6083,21 @@ startStudy = async function(deckId, quickMode = false, subdeckFilter = null, kee
   _lessonStartMs = Date.now();
   _lessonStats = { reviewed: 0, mistakes: 0, xp: 0 };
   await _origStartStudyPro(deckId, quickMode, subdeckFilter, keepExtra);
+  if (_quizletMode) {
+    const pool = (_quizletCustomCards && _quizletCustomCards.length > 0) ? [..._quizletCustomCards] : [...(studyQueue || [])];
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
+    studyQueue = pool;
+    currentIndex = 0;
+    sessionStats.newCount = studyQueue.length;
+    sessionStats.dueCount = 0;
+    sessionStats.doneCount = 0;
+    if (typeof updateProgressPills === "function") updateProgressPills();
+    loadCard(0);
+    return;
+  }
   if (sliceRange && Array.isArray(sliceRange)) {
     const [sStart, sEnd] = sliceRange;
     const sliced = currentDeck.cards.slice(sStart, sEnd);
@@ -6133,8 +6200,43 @@ loadCard = async function(idx) {
       return;
     }
   }
+  const qGrid = document.getElementById("quizletRateGrid");
+  if (qGrid) qGrid.style.display = "none";
   return await _origLoadCardPro(idx);
 };
+
+const _origRevealAnswerPro = revealAnswer;
+revealAnswer = function() {
+  _origRevealAnswerPro();
+  if (_quizletMode) {
+    const qn = document.getElementById("quickNavGrid");
+    const rg = document.getElementById("ratingGrid");
+    const qg = document.getElementById("quizletRateGrid");
+    if (qn) qn.style.display = "none";
+    if (rg) rg.style.display = "none";
+    if (qg) qg.style.display = "grid";
+  }
+};
+
+const _btnQUnknown = document.getElementById("btnQuizletUnknown");
+const _btnQKnown = document.getElementById("btnQuizletKnown");
+if (_btnQUnknown) _btnQUnknown.onclick = () => answerQuizlet(false);
+if (_btnQKnown) _btnQKnown.onclick = () => answerQuizlet(true);
+const _btnSrsQuizlet = document.getElementById("btnSrsStartQuizlet");
+if (_btnSrsQuizlet) _btnSrsQuizlet.onclick = () => {
+  if (!_srsModalTargetDeck) return;
+  const dId = _srsModalTargetDeck.id;
+  document.getElementById("srsSettingsModal").classList.remove("active");
+  startQuizletReview(dId, null, null);
+};
+document.addEventListener("keydown", (e) => {
+  if (!_quizletMode) return;
+  const sv = document.getElementById("studyView");
+  if (!sv || sv.style.display === "none" || !isCardFlipped) return;
+  if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA")) return;
+  if (e.key === "1" || e.key === "ArrowLeft") { e.preventDefault(); e.stopImmediatePropagation(); answerQuizlet(false); }
+  else if (e.key === "2" || e.key === "3" || e.key === "4" || e.key === "ArrowRight") { e.preventDefault(); e.stopImmediatePropagation(); answerQuizlet(true); }
+}, true);
 
 // Wrap rateCard for >=1 day scoring, Quests, Mascot, and Repair Round
 const _origRateCardPro = rateCard;
@@ -6259,11 +6361,45 @@ rateCard = async function(ratingKey) {
   await updateProHud();
 };
 
-// Wrap showFinishedView for Lesson Summary
+// Wrap showFinishedView for Lesson Summary & Quizlet Summary
 const _origShowFinishedPro = showFinishedView;
 showFinishedView = function() {
   _origShowFinishedPro();
   const msgEl = document.getElementById("finishedMsg");
+  const retryBtn = document.getElementById("btnQuizletRetryUnknown");
+  const allAgainBtn = document.getElementById("btnStudyAllAgain");
+  const moreNewBtn = document.getElementById("btnStudyMoreNew");
+
+  if (_quizletMode) {
+    const known = _quizletKnown.length;
+    const unknown = _quizletUnknown.length;
+    const total = known + unknown;
+    const pct = total > 0 ? Math.round((known / total) * 100) : 0;
+    const scopeName = currentDeck ? (_quizletSubdeck ? `${currentDeck.name} — ${_quizletSubdeck}` : currentDeck.name) : "";
+    if (msgEl) {
+      msgEl.innerHTML = `<strong>Rychlé opakování (${escapeHtml(scopeName)}):</strong><br>Uměl jsi <strong>${known} z ${total}</strong> karet (<strong>${pct} %</strong>) · Neuměl jsi: <strong>${unknown}</strong>.`;
+    }
+    if (moreNewBtn) moreNewBtn.style.display = "none";
+    if (retryBtn) {
+      if (unknown > 0) {
+        retryBtn.style.display = "block";
+        retryBtn.innerText = `Procvičit jen to, co nešlo (${unknown})`;
+        retryBtn.onclick = () => startQuizletReview(_quizletDeckId, _quizletSubdeck, [..._quizletUnknown]);
+      } else {
+        retryBtn.style.display = "none";
+      }
+    }
+    if (allAgainBtn) {
+      allAgainBtn.innerText = "Opakovat celý balíček / podbalíček (Umím / Neumím)";
+      allAgainBtn.onclick = () => startQuizletReview(_quizletDeckId, _quizletSubdeck, null);
+    }
+    if (pct >= 80) launchConfetti();
+    playProTone("level");
+    return;
+  }
+
+  if (retryBtn) retryBtn.style.display = "none";
+  if (allAgainBtn) allAgainBtn.innerText = "Procvičit celý balíček znova (rychlý režim)";
   if (msgEl) {
     const secs = Math.max(1, Math.round((Date.now() - _lessonStartMs) / 1000));
     const acc = _lessonStats.reviewed > 0 ? Math.max(0, Math.round(((_lessonStats.reviewed - _lessonStats.mistakes) / _lessonStats.reviewed) * 100)) : 100;
