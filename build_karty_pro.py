@@ -763,6 +763,17 @@ header {
   padding-top: 10px;
   border-top: 1px solid var(--border-color);
 }
+.flashcard.text-only-centered .card-face {
+  margin: auto 0;
+  align-items: center;
+  text-align: center;
+}
+.flashcard.text-only-centered .card-question,
+.flashcard.text-only-centered .card-answer {
+  align-items: center;
+  text-align: center;
+  width: 100%;
+}
 """
 
 PRO_HEADER_HUD = r"""  <div class="pro-hud" id="proHud">
@@ -1719,10 +1730,17 @@ startStudy = async function(deckId, quickMode = false, subdeckFilter = null, kee
   _lessonStats = { reviewed: 0, mistakes: 0, xp: 0 };
   await _origStartStudyPro(deckId, quickMode, subdeckFilter, keepExtra);
   if (_quizletMode) {
-    const pool = (_quizletCustomCards && _quizletCustomCards.length > 0) ? [..._quizletCustomCards] : [...(studyQueue || [])];
-    for (let i = pool.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [pool[i], pool[j]] = [pool[j], pool[i]];
+    let pool = (_quizletCustomCards && _quizletCustomCards.length > 0) ? [..._quizletCustomCards] : [...(studyQueue || [])];
+    const order = (currentDeck && currentDeck.settings && currentDeck.settings.newCardOrder) || "sequential";
+    if (order === "random") {
+      for (let i = pool.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [pool[i], pool[j]] = [pool[j], pool[i]];
+      }
+    } else if (order === "alpha_asc") {
+      pool.sort((a, b) => (a.title || "").localeCompare(b.title || "", "cs", { numeric: true, sensitivity: "base" }));
+    } else if (order === "alpha_desc") {
+      pool.sort((a, b) => (b.title || "").localeCompare(a.title || "", "cs", { numeric: true, sensitivity: "base" }));
     }
     studyQueue = pool;
     currentIndex = 0;
@@ -1837,7 +1855,15 @@ loadCard = async function(idx) {
   }
   const qGrid = document.getElementById("quizletRateGrid");
   if (qGrid) qGrid.style.display = "none";
-  return await _origLoadCardPro(idx);
+  const res = await _origLoadCardPro(idx);
+  const fb = document.getElementById("flashcardBox");
+  const qBox = document.getElementById("cardQuestion");
+  const aBox = document.getElementById("cardAnswer");
+  if (fb && qBox && aBox) {
+    const hasImg = !!(qBox.querySelector("img, .card-img-thumb, .card-img-grid") || aBox.querySelector("img, .card-img-thumb, .card-img-grid"));
+    fb.classList.toggle("text-only-centered", !hasImg);
+  }
+  return res;
 };
 
 const _origRevealAnswerPro = revealAnswer;

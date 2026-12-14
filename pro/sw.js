@@ -1,4 +1,4 @@
-const CACHE_NAME = "karty-pro-pwa-v54";
+const CACHE_NAME = "karty-pro-pwa-v55";
 const ASSETS = ["./", "./index.html", "./manifest.json", "./ikona.png"];
 
 self.addEventListener("install", (event) => {
